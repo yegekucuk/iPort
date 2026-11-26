@@ -1,7 +1,7 @@
 {
   "name": "iport",
   "version": "0.1.0",
-  "description": "Cross-platform desktop command center for inspecting and managing local listening ports",
+  "description": "Manage listening ports in one place",
   "license": "MIT",
   "author": "yegekucuk",
   "homepage": "https://github.com/yegekucuk/iPort#readme",

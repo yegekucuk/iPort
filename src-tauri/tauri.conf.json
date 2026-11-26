@@ -36,7 +36,7 @@
     "license": "MIT",
     "licenseFile": "../LICENSE",
     "category": "DeveloperTool",
-    "shortDescription": "Cross-platform local port inspector and manager",
+    "shortDescription": "Manage listening ports in one place",
     "longDescription": "iPort is a lightweight, cross-platform desktop command center to inspect, classify, and manage every local listening port, dev server, Docker container, tunnel, and third-party application running on your machine.",
     "icon": [
       "icons/32x32.png",
