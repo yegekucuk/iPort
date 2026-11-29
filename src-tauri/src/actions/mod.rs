@@ -9,62 +9,201 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::models::{ActionResult, SystemThemeInfo};
 
+enum SignalOutcome {
+    Signaled(ActionResult),
+    AlreadyExited(ActionResult),
+    Failed(ActionResult),
+}
+
+impl SignalOutcome {
+    fn into_result(self) -> ActionResult {
+        match self {
+            SignalOutcome::Signaled(r)
+            | SignalOutcome::AlreadyExited(r)
+            | SignalOutcome::Failed(r) => r,
+        }
+    }
+}
+
 pub fn stop_process(pid: u32) -> ActionResult {
-    send_termination_signal(pid, false)
+    send_termination_signal(pid, false).into_result()
 }
 
 pub fn kill_process(pid: u32) -> ActionResult {
-    send_termination_signal(pid, true)
+    send_termination_signal(pid, true).into_result()
 }
 
-fn send_termination_signal(pid: u32, force: bool) -> ActionResult {
-    if pid == 0 {
+pub fn stop_processes(pids: &[u32]) -> ActionResult {
+    signal_multiple_processes(pids, false)
+}
+
+pub fn kill_processes(pids: &[u32]) -> ActionResult {
+    signal_multiple_processes(pids, true)
+}
+
+fn format_multi_signal_action(force: bool) -> &'static str {
+    #[cfg(windows)]
+    {
+        if force {
+            "Force killed"
+        } else {
+            "Stopped"
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if force {
+            "Sent SIGKILL to"
+        } else {
+            "Sent SIGTERM to"
+        }
+    }
+}
+
+fn signal_multiple_processes(pids: &[u32], force: bool) -> ActionResult {
+    let mut unique = Vec::new();
+    for &pid in pids {
+        if !unique.contains(&pid) {
+            unique.push(pid);
+        }
+    }
+
+    if unique.is_empty() {
         return ActionResult {
             ok: false,
-            message: "Refusing to signal PID 0.".to_string(),
+            message: "No PID available to signal.".to_string(),
             requires_elevation: false,
         };
     }
+
+    if unique.len() == 1 {
+        return send_termination_signal(unique[0], force).into_result();
+    }
+
+    let mut succeeded = Vec::new();
+    let mut already_exited = Vec::new();
+    let mut failed_msgs = Vec::new();
+    let mut requires_elevation = false;
+
+    for pid in unique {
+        match send_termination_signal(pid, force) {
+            SignalOutcome::Signaled(_) => succeeded.push(pid),
+            SignalOutcome::AlreadyExited(_) => already_exited.push(pid),
+            SignalOutcome::Failed(res) => {
+                requires_elevation |= res.requires_elevation;
+                failed_msgs.push(res.message);
+            }
+        }
+    }
+
+    let action_desc = format_multi_signal_action(force);
+    let join_pids = |list: &[u32]| {
+        list.iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    if failed_msgs.is_empty() {
+        if succeeded.is_empty() {
+            let exited_list = join_pids(&already_exited);
+            ActionResult {
+                ok: true,
+                message: format!("Processes PIDs {exited_list} have already exited."),
+                requires_elevation: false,
+            }
+        } else if already_exited.is_empty() {
+            let pid_list = join_pids(&succeeded);
+            ActionResult {
+                ok: true,
+                message: format!("{action_desc} PIDs {pid_list}."),
+                requires_elevation: false,
+            }
+        } else {
+            let pid_list = join_pids(&succeeded);
+            let exited_list = join_pids(&already_exited);
+            ActionResult {
+                ok: true,
+                message: format!(
+                    "{action_desc} PID(s) {pid_list} (PID {exited_list} already exited)."
+                ),
+                requires_elevation: false,
+            }
+        }
+    } else if succeeded.is_empty() {
+        ActionResult {
+            ok: false,
+            message: failed_msgs.join(" "),
+            requires_elevation,
+        }
+    } else {
+        let pid_list = join_pids(&succeeded);
+        ActionResult {
+            ok: false,
+            message: format!(
+                "{action_desc} PID(s) {pid_list}, but some failed: {}",
+                failed_msgs.join(" ")
+            ),
+            requires_elevation,
+        }
+    }
+}
+
+fn send_termination_signal(pid: u32, force: bool) -> SignalOutcome {
+    if pid == 0 {
+        return SignalOutcome::Failed(ActionResult {
+            ok: false,
+            message: "Refusing to signal PID 0.".to_string(),
+            requires_elevation: false,
+        });
+    }
     if pid == std::process::id() {
-        return ActionResult {
+        return SignalOutcome::Failed(ActionResult {
             ok: false,
             message: "Refusing to terminate iPort itself.".to_string(),
             requires_elevation: false,
-        };
+        });
     }
 
     #[cfg(unix)]
     {
+        let Ok(pid_t) = libc::pid_t::try_from(pid) else {
+            return SignalOutcome::Failed(ActionResult {
+                ok: false,
+                message: format!("Refusing to signal invalid PID {pid}."),
+                requires_elevation: false,
+            });
+        };
         let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
         let sig_name = if force { "SIGKILL" } else { "SIGTERM" };
-        let rc = unsafe { libc::kill(pid as libc::pid_t, sig) };
+        let rc = unsafe { libc::kill(pid_t, sig) };
         if rc == 0 {
-            return ActionResult {
+            return SignalOutcome::Signaled(ActionResult {
                 ok: true,
                 message: format!("Sent {sig_name} to PID {pid}."),
                 requires_elevation: false,
-            };
+            });
         }
 
         let err = std::io::Error::last_os_error();
         match err.raw_os_error() {
-            Some(libc::EPERM) => ActionResult {
+            Some(libc::EPERM) => SignalOutcome::Failed(ActionResult {
                 ok: false,
                 message: format!(
                     "Permission denied signaling PID {pid}. Elevated privileges are required."
                 ),
                 requires_elevation: true,
-            },
-            Some(libc::ESRCH) => ActionResult {
+            }),
+            Some(libc::ESRCH) => SignalOutcome::AlreadyExited(ActionResult {
                 ok: false,
                 message: format!("Process PID {pid} has already exited."),
                 requires_elevation: false,
-            },
-            _ => ActionResult {
+            }),
+            _ => SignalOutcome::Failed(ActionResult {
                 ok: false,
                 message: format!("Failed to send {sig_name} to PID {pid}: {err}"),
                 requires_elevation: false,
-            },
+            }),
         }
     }
 
@@ -76,18 +215,26 @@ fn send_termination_signal(pid: u32, force: bool) -> ActionResult {
             cmd.arg("/F");
         }
         match cmd.output() {
-            Ok(output) if output.status.success() => ActionResult {
+            Ok(output) if output.status.success() => SignalOutcome::Signaled(ActionResult {
                 ok: true,
                 message: format!(
                     "{} PID {pid}.",
                     if force { "Force killed" } else { "Stopped" }
                 ),
                 requires_elevation: false,
-            },
+            }),
             Ok(output) => {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                let needs_admin = stderr.to_ascii_lowercase().contains("access is denied");
-                ActionResult {
+                let lower = stderr.to_ascii_lowercase();
+                if lower.contains("not found") {
+                    return SignalOutcome::AlreadyExited(ActionResult {
+                        ok: false,
+                        message: format!("Process PID {pid} has already exited."),
+                        requires_elevation: false,
+                    });
+                }
+                let needs_admin = lower.contains("access is denied");
+                SignalOutcome::Failed(ActionResult {
                     ok: false,
                     message: if stderr.is_empty() {
                         format!("taskkill failed for PID {pid}.")
@@ -95,24 +242,24 @@ fn send_termination_signal(pid: u32, force: bool) -> ActionResult {
                         stderr
                     },
                     requires_elevation: needs_admin,
-                }
+                })
             }
-            Err(err) => ActionResult {
+            Err(err) => SignalOutcome::Failed(ActionResult {
                 ok: false,
                 message: format!("Failed to run taskkill for PID {pid}: {err}"),
                 requires_elevation: false,
-            },
+            }),
         }
     }
 
     #[cfg(all(not(unix), not(windows)))]
     {
         let _ = force;
-        ActionResult {
+        SignalOutcome::Failed(ActionResult {
             ok: false,
             message: "Process signaling is unsupported on this OS.".to_string(),
             requires_elevation: false,
-        }
+        })
     }
 }
 
@@ -443,5 +590,48 @@ mod tests {
         assert_eq!(build_browser_url(5173, "127.0.0.1", None), "http://127.0.0.1:5173");
         assert_eq!(build_browser_url(8443, "::1", None), "https://[::1]:8443");
         assert_eq!(build_browser_url(3000, "127.0.0.1", Some(true)), "https://127.0.0.1:3000");
+    }
+
+    #[test]
+    fn rejects_zero_self_and_overflowing_pids() {
+        let zero = stop_process(0);
+        assert!(!zero.ok);
+
+        let self_res = stop_process(std::process::id());
+        assert!(!self_res.ok);
+
+        #[cfg(unix)]
+        {
+            let overflow = stop_process(u32::MAX);
+            assert!(!overflow.ok);
+            assert!(overflow.message.contains("invalid PID"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn multi_pid_signal_treats_already_exited_siblings_as_non_fatal() {
+        // Spawn a real short-lived child so we get a live PID to stop alongside a non-existent sibling.
+        let mut child = Command::new("sleep")
+            .arg("5")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep child");
+        let live_pid = child.id();
+
+        // Spawn and reap another child so its PID is guaranteed to have exited (ESRCH).
+        let mut dead_child = Command::new("true").spawn().expect("spawn true child");
+        let dead_pid = dead_child.id();
+        let _ = dead_child.wait();
+
+        let res = stop_processes(&[live_pid, dead_pid]);
+        let _ = child.wait();
+        assert!(
+            res.ok,
+            "expected multi-PID stop with an already-exited sibling to succeed, got: {}",
+            res.message
+        );
     }
 }

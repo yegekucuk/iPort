@@ -46,11 +46,14 @@ export interface DockerMeta {
 
 export interface PortEntry {
   id: string;
+  favoriteKey: string;
   port: number;
   protocol: Protocol;
   bindAddress: string;
+  bindAddresses: string[];
   state: string;
   pid: number | null;
+  pids: number[];
   ppid: number | null;
   processName: string;
   exePath: string | null;

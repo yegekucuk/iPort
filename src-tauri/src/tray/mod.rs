@@ -1,6 +1,9 @@
+pub mod popover;
 pub mod single_instance;
+#[cfg(target_os = "linux")]
+pub mod x11_status_icon;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 #[cfg(target_os = "linux")]
@@ -8,7 +11,11 @@ use std::time::Instant;
 
 use serde::Serialize;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(target_os = "linux")]
+use tauri::menu::Submenu;
+#[cfg(not(target_os = "linux"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -16,6 +23,9 @@ use crate::actions;
 use crate::models::{ActionResult, AppCategory, PortEntry, PortSnapshot, Protocol};
 use crate::monitor::{self, AppState};
 
+pub use popover::{
+    hide_popover, hide_popover_on_blur, resize_popover, POPOVER_SHOWN_EVENT, POPOVER_WINDOW_LABEL,
+};
 pub use single_instance::{acquire_single_instance, SingleInstance, SingleInstanceGuard};
 
 pub const TRAY_ID: &str = "iport-tray";
@@ -55,10 +65,13 @@ pub struct TrayFeedbackPayload {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayPortItem {
     pub id: String,
+    pub favorite_key: String,
+    pub is_favorite: bool,
     pub port: u16,
     pub protocol: Protocol,
     pub bind_address: String,
     pub pid: Option<u32>,
+    pub pids: Vec<u32>,
     pub cwd: Option<String>,
     pub label: String,
 }
@@ -69,20 +82,44 @@ pub struct TrayMenuFingerprint {
     pub items: Vec<TrayPortItem>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum TrayMenuAction {
     ShowWindow,
     Refresh,
     Quit,
+    ToggleFavorite { favorite_key: String },
     OpenBrowser { port: u16, bind_address: String },
     CopyUrl { port: u16, bind_address: String },
     RevealFolder { path: String },
-    StopProcess { pid: u32 },
-    ForceKillProcess { pid: u32 },
+    StopProcess { pids: Vec<u32> },
+    ForceKillProcess { pids: Vec<u32> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayBackend {
+    #[cfg(target_os = "linux")]
+    X11StatusIcon,
+    #[cfg(target_os = "linux")]
+    NativeMenu,
+    #[cfg(not(target_os = "linux"))]
+    PopoverWithNativeTray,
+}
+
+#[cfg(target_os = "linux")]
+struct NativeMenuState {
+    menu: Menu<tauri::Wry>,
+    header: MenuItem<tauri::Wry>,
+    dynamic_count: usize,
 }
 
 struct TrayInner {
+    backend: TrayBackend,
+    #[cfg(target_os = "linux")]
+    native_menu: Option<NativeMenuState>,
     last_fingerprint: Option<TrayMenuFingerprint>,
+    pending_fingerprint: Option<TrayMenuFingerprint>,
+    sync_scheduled: bool,
     actions: HashMap<String, TrayMenuAction>,
     #[cfg(target_os = "linux")]
     panel_theme: PanelTheme,
@@ -96,18 +133,56 @@ pub struct TrayController {
 }
 
 impl TrayController {
-    fn new(panel_theme: PanelTheme) -> Self {
-        #[cfg(not(target_os = "linux"))]
-        let _ = panel_theme;
-
+    #[cfg(target_os = "linux")]
+    fn new_x11_status_icon(initial_fp: TrayMenuFingerprint, panel_theme: PanelTheme) -> Self {
         Self {
             inner: Arc::new(Mutex::new(TrayInner {
-                last_fingerprint: None,
+                backend: TrayBackend::X11StatusIcon,
+                native_menu: None,
+                last_fingerprint: Some(initial_fp),
+                pending_fingerprint: None,
+                sync_scheduled: false,
                 actions: HashMap::new(),
-                #[cfg(target_os = "linux")]
                 panel_theme,
-                #[cfg(target_os = "linux")]
                 last_theme_check: Instant::now(),
+            })),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn new_native_menu(
+        menu: Menu<tauri::Wry>,
+        header: MenuItem<tauri::Wry>,
+        initial_fp: TrayMenuFingerprint,
+        panel_theme: PanelTheme,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(TrayInner {
+                backend: TrayBackend::NativeMenu,
+                native_menu: Some(NativeMenuState {
+                    menu,
+                    header,
+                    dynamic_count: 0,
+                }),
+                last_fingerprint: Some(initial_fp),
+                pending_fingerprint: None,
+                sync_scheduled: false,
+                actions: HashMap::new(),
+                panel_theme,
+                last_theme_check: Instant::now(),
+            })),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn new_popover_with_native_tray(initial_fp: TrayMenuFingerprint) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(TrayInner {
+                backend: TrayBackend::PopoverWithNativeTray,
+                last_fingerprint: Some(initial_fp),
+                pending_fingerprint: None,
+                sync_scheduled: false,
+                actions: HashMap::new(),
             })),
         }
     }
@@ -115,84 +190,252 @@ impl TrayController {
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let initial_theme = detect_panel_theme();
-    let controller = TrayController::new(initial_theme);
 
     let empty_snapshot = PortSnapshot::default();
-    let initial_fp = build_fingerprint(&empty_snapshot);
-    let (menu, actions) = build_menu(app, &initial_fp)?;
+    let empty_favorites = HashSet::new();
+    let initial_fp = build_fingerprint(&empty_snapshot, &empty_favorites);
+    let icon = load_tray_icon(initial_theme);
+    let tooltip = format_tooltip(initial_fp.total_visible);
 
+    #[cfg(target_os = "linux")]
     {
-        let mut guard = controller
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.last_fingerprint = Some(initial_fp.clone());
-        guard.actions = actions;
+        if x11_status_icon::is_x11_session()
+            && x11_status_icon::setup_x11_status_icon(app, &icon, &tooltip).is_ok()
+        {
+            popover::create_popover_window(app)?;
+            let controller = TrayController::new_x11_status_icon(initial_fp, initial_theme);
+            app.manage(controller);
+            return Ok(());
+        }
+
+        // Pure Wayland (or fallback if GtkStatusIcon is unavailable): keep native AppIndicator menu.
+        let (menu, header) = build_base_menu(app, initial_fp.total_visible)?;
+        let controller =
+            TrayController::new_native_menu(menu.clone(), header, initial_fp, initial_theme);
+        app.manage(controller);
+
+        TrayIconBuilder::with_id(TRAY_ID)
+            .icon(icon)
+            .tooltip(tooltip)
+            .menu(&menu)
+            .show_menu_on_left_click(true)
+            .on_menu_event(|app_handle, event| {
+                handle_menu_event(app_handle, event.id().as_ref());
+            })
+            .build(app)?;
+        Ok(())
     }
 
-    app.manage(controller);
+    #[cfg(not(target_os = "linux"))]
+    {
+        popover::create_popover_window(app)?;
+        let menu = build_minimal_menu(app)?;
+        let controller = TrayController::new_popover_with_native_tray(initial_fp);
+        app.manage(controller);
 
-    let icon = load_tray_icon(initial_theme);
+        let builder = TrayIconBuilder::with_id(TRAY_ID)
+            .icon(icon)
+            .tooltip(tooltip)
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app_handle, event| {
+                handle_menu_event(app_handle, event.id().as_ref());
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    rect,
+                    ..
+                } = event
+                {
+                    popover::toggle_popover(
+                        tray.app_handle(),
+                        Some(popover::PopoverAnchor::from_tauri_rect(rect)),
+                    );
+                }
+            });
 
-    let builder = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .tooltip(format_tooltip(initial_fp.total_visible))
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app_handle, event| {
-            handle_menu_event(app_handle, event.id().as_ref());
-        });
+        #[cfg(target_os = "macos")]
+        let builder = builder.icon_as_template(true);
 
-    #[cfg(target_os = "macos")]
-    let builder = builder.icon_as_template(true);
-
-    builder.build(app)?;
-    Ok(())
+        builder.build(app)?;
+        Ok(())
+    }
 }
 
-pub fn sync_from_snapshot(app: &AppHandle, snapshot: &PortSnapshot) {
+pub fn sync_from_snapshot(
+    app: &AppHandle,
+    snapshot: &PortSnapshot,
+    favorites: &HashSet<String>,
+) {
     let Some(controller) = app.try_state::<TrayController>() else {
         return;
     };
-    let Some(tray) = app.tray_by_id(TRAY_ID) else {
-        return;
-    };
 
-    let new_fp = build_fingerprint(snapshot);
+    let new_fp = build_fingerprint(snapshot, favorites);
 
-    {
-        let guard = controller
+    let should_schedule = {
+        let mut guard = controller
             .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if guard.last_fingerprint.as_ref() == Some(&new_fp) {
+        let unchanged = match guard.backend {
+            #[cfg(target_os = "linux")]
+            TrayBackend::NativeMenu => {
+                guard.pending_fingerprint.is_none()
+                    && guard.last_fingerprint.as_ref() == Some(&new_fp)
+            }
+            #[cfg(target_os = "linux")]
+            TrayBackend::X11StatusIcon => {
+                guard.pending_fingerprint.is_none()
+                    && guard
+                        .last_fingerprint
+                        .as_ref()
+                        .map(|fp| fp.total_visible)
+                        == Some(new_fp.total_visible)
+            }
+            #[cfg(not(target_os = "linux"))]
+            TrayBackend::PopoverWithNativeTray => {
+                guard.pending_fingerprint.is_none()
+                    && guard
+                        .last_fingerprint
+                        .as_ref()
+                        .map(|fp| fp.total_visible)
+                        == Some(new_fp.total_visible)
+            }
+        };
+        if unchanged {
             return;
+        }
+        guard.pending_fingerprint = Some(new_fp);
+        if guard.sync_scheduled {
+            false
+        } else {
+            guard.sync_scheduled = true;
+            true
+        }
+    };
+
+    if should_schedule {
+        let app_handle = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                apply_pending_sync(&app_handle);
+            })
+            .is_err()
+        {
+            let mut guard = controller
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.sync_scheduled = false;
+        }
+    }
+}
+
+fn apply_pending_sync(app: &AppHandle) {
+    let Some(controller) = app.try_state::<TrayController>() else {
+        return;
+    };
+
+    // Bounded loop so rapid updates coalesce cleanly without starving the GTK/UI event loop.
+    for _ in 0..4 {
+        let (backend, next_fp) = {
+            let mut guard = controller
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(fp) = guard.pending_fingerprint.take() else {
+                guard.sync_scheduled = false;
+                return;
+            };
+            (guard.backend, fp)
+        };
+
+        match backend {
+            #[cfg(target_os = "linux")]
+            TrayBackend::X11StatusIcon => {
+                x11_status_icon::update_tooltip_on_main_thread(&format_tooltip(
+                    next_fp.total_visible,
+                ));
+                let mut guard = controller
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.last_fingerprint = Some(next_fp);
+                if guard.pending_fingerprint.is_none() {
+                    guard.sync_scheduled = false;
+                    return;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            TrayBackend::NativeMenu => {
+                let Some((menu, header, old_dynamic_count)) = ({
+                    let guard = controller
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if guard.last_fingerprint.as_ref() == Some(&next_fp) {
+                        None
+                    } else {
+                        guard.native_menu.as_ref().map(|m| {
+                            (m.menu.clone(), m.header.clone(), m.dynamic_count)
+                        })
+                    }
+                }) else {
+                    continue;
+                };
+
+                // Mutate the attached menu in place on the main thread with the controller lock
+                // released. We never call `tray.set_menu` again after `setup_tray`, avoiding
+                // Linux AppIndicator / libdbusmenu use-after-free crashes.
+                let (new_dynamic_count, new_actions, ok) =
+                    update_menu_in_place(app, &menu, &header, old_dynamic_count, &next_fp);
+
+                if ok {
+                    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                        let _ = tray.set_tooltip(Some(format_tooltip(next_fp.total_visible)));
+                    }
+                }
+
+                let mut guard = controller
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(native) = guard.native_menu.as_mut() {
+                    native.dynamic_count = new_dynamic_count;
+                }
+                guard.actions = new_actions;
+                guard.last_fingerprint = if ok { Some(next_fp) } else { None };
+                if guard.pending_fingerprint.is_none() {
+                    guard.sync_scheduled = false;
+                    return;
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            TrayBackend::PopoverWithNativeTray => {
+                if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                    let _ = tray.set_tooltip(Some(format_tooltip(next_fp.total_visible)));
+                }
+                let mut guard = controller
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.last_fingerprint = Some(next_fp);
+                if guard.pending_fingerprint.is_none() {
+                    guard.sync_scheduled = false;
+                    return;
+                }
+            }
         }
     }
 
-    let Ok((menu, new_actions)) = build_menu(app, &new_fp) else {
-        return;
-    };
-
-    {
-        let mut guard = controller
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.actions = new_actions;
-        guard.last_fingerprint = Some(new_fp.clone());
-    }
-
-    if tray.set_menu(Some(menu)).is_err() {
-        let mut guard = controller
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.last_fingerprint = None;
-        return;
-    }
-
-    let _ = tray.set_tooltip(Some(format_tooltip(new_fp.total_visible)));
+    let mut guard = controller
+        .inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.sync_scheduled = false;
 }
 
 pub fn should_check_theme(app: &AppHandle) -> bool {
@@ -222,24 +465,36 @@ pub fn apply_detected_theme(app: &AppHandle, detected: PanelTheme) {
             return;
         };
 
-        let changed = {
+        let (changed, backend) = {
             let mut guard = controller
                 .inner
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             guard.last_theme_check = Instant::now();
-            if guard.panel_theme != detected {
+            let changed = if guard.panel_theme != detected {
                 guard.panel_theme = detected;
                 true
             } else {
                 false
-            }
+            };
+            (changed, guard.backend)
         };
 
         if changed {
-            if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                let _ = tray.set_icon(Some(load_tray_icon(detected)));
-            }
+            let app_handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let icon = load_tray_icon(detected);
+                match backend {
+                    TrayBackend::X11StatusIcon => {
+                        x11_status_icon::update_icon_on_main_thread(&icon);
+                    }
+                    TrayBackend::NativeMenu => {
+                        if let Some(tray) = app_handle.tray_by_id(TRAY_ID) {
+                            let _ = tray.set_icon(Some(icon));
+                        }
+                    }
+                }
+            });
         }
     }
 
@@ -250,11 +505,21 @@ pub fn apply_detected_theme(app: &AppHandle, detected: PanelTheme) {
 }
 
 pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = app_handle.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+}
+
+pub fn quit_app(app: &AppHandle) {
+    if let Some(guard) = app.try_state::<SingleInstanceGuard>() {
+        guard.cleanup();
     }
+    app.exit(0);
 }
 
 fn load_tray_icon(panel_theme: PanelTheme) -> Image<'static> {
@@ -352,18 +617,24 @@ pub fn classify_linux_panel_theme(
     PanelTheme::Dark
 }
 
-pub fn select_tray_entries(entries: &[PortEntry]) -> (usize, Vec<PortEntry>) {
+pub fn select_tray_entries(
+    entries: &[PortEntry],
+    favorites: &HashSet<String>,
+) -> (usize, Vec<PortEntry>) {
     let mut visible: Vec<PortEntry> = entries
         .iter()
-        .filter(|entry| !entry.is_core_os)
+        .filter(|entry| !entry.is_core_os || favorites.contains(&entry.favorite_key))
         .cloned()
         .collect();
 
     let total = visible.len();
 
     visible.sort_by(|a, b| {
-        a.port
-            .cmp(&b.port)
+        let a_fav = favorites.contains(&a.favorite_key);
+        let b_fav = favorites.contains(&b.favorite_key);
+        b_fav
+            .cmp(&a_fav)
+            .then_with(|| a.port.cmp(&b.port))
             .then_with(|| a.protocol.cmp(&b.protocol))
             .then_with(|| a.pid.cmp(&b.pid))
             .then_with(|| a.id.cmp(&b.id))
@@ -373,8 +644,11 @@ pub fn select_tray_entries(entries: &[PortEntry]) -> (usize, Vec<PortEntry>) {
     (total, visible)
 }
 
-pub fn build_fingerprint(snapshot: &PortSnapshot) -> TrayMenuFingerprint {
-    let (total_visible, selected) = select_tray_entries(&snapshot.entries);
+pub fn build_fingerprint(
+    snapshot: &PortSnapshot,
+    favorites: &HashSet<String>,
+) -> TrayMenuFingerprint {
+    let (total_visible, selected) = select_tray_entries(&snapshot.entries, favorites);
     let items = selected
         .into_iter()
         .map(|entry| {
@@ -385,12 +659,21 @@ pub fn build_fingerprint(snapshot: &PortSnapshot) -> TrayMenuFingerprint {
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
             let label = format_row_label(&entry);
+            let pids = if entry.pids.is_empty() {
+                entry.pid.into_iter().collect()
+            } else {
+                entry.pids.clone()
+            };
+            let is_favorite = favorites.contains(&entry.favorite_key);
             TrayPortItem {
                 id: entry.id,
+                favorite_key: entry.favorite_key,
+                is_favorite,
                 port: entry.port,
                 protocol: entry.protocol,
                 bind_address: entry.bind_address,
                 pid: entry.pid,
+                pids,
                 cwd,
                 label,
             }
@@ -477,116 +760,231 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
     out
 }
 
-fn build_menu(
-    app: &AppHandle,
-    fp: &TrayMenuFingerprint,
-) -> tauri::Result<(Menu<tauri::Wry>, HashMap<String, TrayMenuAction>)> {
+#[cfg(not(target_os = "linux"))]
+fn build_minimal_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    let mut actions = HashMap::new();
+    let open_app = MenuItem::with_id(app, MENU_ID_OPEN_APP, "Open iPort", true, None::<&str>)?;
+    menu.append(&open_app)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let quit = MenuItem::with_id(app, MENU_ID_QUIT, "Quit iPort", true, None::<&str>)?;
+    menu.append(&quit)?;
+    Ok(menu)
+}
+
+#[cfg(target_os = "linux")]
+fn build_base_menu(
+    app: &AppHandle,
+    total_visible: usize,
+) -> tauri::Result<(Menu<tauri::Wry>, MenuItem<tauri::Wry>)> {
+    let menu = Menu::new(app)?;
 
     let header = MenuItem::with_id(
         app,
         MENU_ID_HEADER,
-        format_header(fp.total_visible),
+        format_header(total_visible),
         false,
         None::<&str>,
     )?;
     menu.append(&header)?;
 
-    for item in &fp.items {
-        let submenu = Submenu::new(app, &item.label, true)?;
-
-        let open_id = format!("port:open:{}", item.id);
-        let open_item = MenuItem::with_id(app, &open_id, "Open in Browser", true, None::<&str>)?;
-        submenu.append(&open_item)?;
-        actions.insert(
-            open_id,
-            TrayMenuAction::OpenBrowser {
-                port: item.port,
-                bind_address: item.bind_address.clone(),
-            },
-        );
-
-        let copy_id = format!("port:copy:{}", item.id);
-        let copy_item = MenuItem::with_id(app, &copy_id, "Copy URL", true, None::<&str>)?;
-        submenu.append(&copy_item)?;
-        actions.insert(
-            copy_id,
-            TrayMenuAction::CopyUrl {
-                port: item.port,
-                bind_address: item.bind_address.clone(),
-            },
-        );
-
-        if let Some(path) = &item.cwd {
-            let reveal_id = format!("port:reveal:{}", item.id);
-            let reveal_item =
-                MenuItem::with_id(app, &reveal_id, "Reveal Folder", true, None::<&str>)?;
-            submenu.append(&reveal_item)?;
-            actions.insert(
-                reveal_id,
-                TrayMenuAction::RevealFolder { path: path.clone() },
-            );
-        }
-
-        if let Some(pid) = item.pid {
-            submenu.append(&PredefinedMenuItem::separator(app)?)?;
-
-            let stop_id = format!("port:stop:{pid}:{}", item.id);
-            let stop_item = MenuItem::with_id(
-                app,
-                &stop_id,
-                format!("Stop Process (PID {pid})"),
-                true,
-                None::<&str>,
-            )?;
-            submenu.append(&stop_item)?;
-            actions.insert(stop_id, TrayMenuAction::StopProcess { pid });
-
-            let kill_id = format!("port:kill:{pid}:{}", item.id);
-            let kill_item = MenuItem::with_id(
-                app,
-                &kill_id,
-                format!("Force Kill (PID {pid})"),
-                true,
-                None::<&str>,
-            )?;
-            submenu.append(&kill_item)?;
-            actions.insert(kill_id, TrayMenuAction::ForceKillProcess { pid });
-        }
-
-        menu.append(&submenu)?;
-    }
-
-    if fp.total_visible > MAX_TRAY_ENTRIES {
-        let show_all = MenuItem::with_id(
-            app,
-            MENU_ID_SHOW_ALL,
-            format!("Show all {} ports in iPort...", fp.total_visible),
-            true,
-            None::<&str>,
-        )?;
-        menu.append(&show_all)?;
-        actions.insert(MENU_ID_SHOW_ALL.to_string(), TrayMenuAction::ShowWindow);
-    }
-
+    // Dynamic port submenus (and optional "Show all...") are inserted/removed at indices
+    // `1..=dynamic_count`. The static tail items below remain permanently mounted so they are
+    // never destroyed or recreated while the user interacts with them (e.g. clicking Refresh).
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     let open_app = MenuItem::with_id(app, MENU_ID_OPEN_APP, "Open iPort", true, None::<&str>)?;
     menu.append(&open_app)?;
-    actions.insert(MENU_ID_OPEN_APP.to_string(), TrayMenuAction::ShowWindow);
 
     let refresh = MenuItem::with_id(app, MENU_ID_REFRESH, "Refresh", true, None::<&str>)?;
     menu.append(&refresh)?;
-    actions.insert(MENU_ID_REFRESH.to_string(), TrayMenuAction::Refresh);
 
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
     let quit = MenuItem::with_id(app, MENU_ID_QUIT, "Quit iPort", true, None::<&str>)?;
     menu.append(&quit)?;
-    actions.insert(MENU_ID_QUIT.to_string(), TrayMenuAction::Quit);
 
-    Ok((menu, actions))
+    Ok((menu, header))
+}
+
+#[cfg(target_os = "linux")]
+fn build_port_submenu(
+    app: &AppHandle,
+    item: &TrayPortItem,
+) -> tauri::Result<(Submenu<tauri::Wry>, HashMap<String, TrayMenuAction>)> {
+    let submenu = Submenu::new(app, &item.label, true)?;
+    let mut actions = HashMap::new();
+
+    let open_id = format!("port:open:{}", item.id);
+    let open_item = MenuItem::with_id(app, &open_id, "Open in Browser", true, None::<&str>)?;
+    submenu.append(&open_item)?;
+    actions.insert(
+        open_id,
+        TrayMenuAction::OpenBrowser {
+            port: item.port,
+            bind_address: item.bind_address.clone(),
+        },
+    );
+
+    let copy_id = format!("port:copy:{}", item.id);
+    let copy_item = MenuItem::with_id(app, &copy_id, "Copy URL", true, None::<&str>)?;
+    submenu.append(&copy_item)?;
+    actions.insert(
+        copy_id,
+        TrayMenuAction::CopyUrl {
+            port: item.port,
+            bind_address: item.bind_address.clone(),
+        },
+    );
+
+    if let Some(path) = &item.cwd {
+        let reveal_id = format!("port:reveal:{}", item.id);
+        let reveal_item =
+            MenuItem::with_id(app, &reveal_id, "Reveal Folder", true, None::<&str>)?;
+        submenu.append(&reveal_item)?;
+        actions.insert(
+            reveal_id,
+            TrayMenuAction::RevealFolder { path: path.clone() },
+        );
+    }
+
+    let fav_id = format!("port:favorite:{}", item.id);
+    let fav_label = if item.is_favorite {
+        "Remove from Favorites"
+    } else {
+        "Add to Favorites"
+    };
+    let fav_item = MenuItem::with_id(app, &fav_id, fav_label, true, None::<&str>)?;
+    submenu.append(&fav_item)?;
+    actions.insert(
+        fav_id,
+        TrayMenuAction::ToggleFavorite {
+            favorite_key: item.favorite_key.clone(),
+        },
+    );
+
+    if !item.pids.is_empty() {
+        submenu.append(&PredefinedMenuItem::separator(app)?)?;
+
+        let pid_display = item
+            .pids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pid_key = item
+            .pids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join("-");
+
+        let stop_id = format!("port:stop:{pid_key}:{}", item.id);
+        let stop_item = MenuItem::with_id(
+            app,
+            &stop_id,
+            format!("Stop Process (PID {pid_display})"),
+            true,
+            None::<&str>,
+        )?;
+        submenu.append(&stop_item)?;
+        actions.insert(
+            stop_id,
+            TrayMenuAction::StopProcess {
+                pids: item.pids.clone(),
+            },
+        );
+
+        let kill_id = format!("port:kill:{pid_key}:{}", item.id);
+        let kill_item = MenuItem::with_id(
+            app,
+            &kill_id,
+            format!("Force Kill (PID {pid_display})"),
+            true,
+            None::<&str>,
+        )?;
+        submenu.append(&kill_item)?;
+        actions.insert(
+            kill_id,
+            TrayMenuAction::ForceKillProcess {
+                pids: item.pids.clone(),
+            },
+        );
+    }
+
+    Ok((submenu, actions))
+}
+
+#[cfg(target_os = "linux")]
+fn update_menu_in_place(
+    app: &AppHandle,
+    menu: &Menu<tauri::Wry>,
+    header: &MenuItem<tauri::Wry>,
+    old_dynamic_count: usize,
+    fp: &TrayMenuFingerprint,
+) -> (usize, HashMap<String, TrayMenuAction>, bool) {
+    let mut ok = true;
+
+    if header.set_text(format_header(fp.total_visible)).is_err() {
+        ok = false;
+    }
+
+    let mut current_dynamic_count = old_dynamic_count;
+    for pos in (1..=old_dynamic_count).rev() {
+        match menu.remove_at(pos) {
+            Ok(_) => {
+                current_dynamic_count = current_dynamic_count.saturating_sub(1);
+            }
+            Err(_) => {
+                return (current_dynamic_count, HashMap::new(), false);
+            }
+        }
+    }
+
+    let mut actions = HashMap::new();
+    let mut insert_pos = 1usize;
+
+    for item in &fp.items {
+        let Ok((submenu, submenu_actions)) = build_port_submenu(app, item) else {
+            return (current_dynamic_count, actions, false);
+        };
+        if menu.insert(&submenu, insert_pos).is_err() {
+            return (current_dynamic_count, actions, false);
+        }
+        actions.extend(submenu_actions);
+        insert_pos += 1;
+        current_dynamic_count += 1;
+    }
+
+    if fp.total_visible > MAX_TRAY_ENTRIES {
+        let Ok(show_all) = MenuItem::with_id(
+            app,
+            MENU_ID_SHOW_ALL,
+            format!("Show all {} ports in iPort...", fp.total_visible),
+            true,
+            None::<&str>,
+        ) else {
+            return (current_dynamic_count, actions, false);
+        };
+        if menu.insert(&show_all, insert_pos).is_err() {
+            return (current_dynamic_count, actions, false);
+        }
+        current_dynamic_count += 1;
+    }
+
+    (current_dynamic_count, actions, ok)
+}
+
+fn resolve_menu_action(
+    actions: &HashMap<String, TrayMenuAction>,
+    menu_id: &str,
+) -> Option<TrayMenuAction> {
+    match menu_id {
+        MENU_ID_OPEN_APP | MENU_ID_SHOW_ALL => Some(TrayMenuAction::ShowWindow),
+        MENU_ID_REFRESH => Some(TrayMenuAction::Refresh),
+        MENU_ID_QUIT => Some(TrayMenuAction::Quit),
+        MENU_ID_HEADER => None,
+        _ => actions.get(menu_id).cloned(),
+    }
 }
 
 fn handle_menu_event(app: &AppHandle, menu_id: &str) {
@@ -598,7 +996,7 @@ fn handle_menu_event(app: &AppHandle, menu_id: &str) {
             .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.actions.get(menu_id).cloned()
+        resolve_menu_action(&guard.actions, menu_id)
     };
 
     let Some(action) = action else {
@@ -607,24 +1005,46 @@ fn handle_menu_event(app: &AppHandle, menu_id: &str) {
 
     match action {
         TrayMenuAction::ShowWindow => {
+            hide_popover(app);
             show_main_window(app);
         }
         TrayMenuAction::Quit => {
-            if let Some(guard) = app.try_state::<SingleInstanceGuard>() {
-                guard.cleanup();
-            }
-            app.exit(0);
+            quit_app(app);
         }
         TrayMenuAction::Refresh => {
             let app_handle = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     let state_cloned = state.inner().clone();
-                    let _ = monitor::refresh_and_sync(&app_handle, &state_cloned).await;
+                    let _ =
+                        monitor::refresh_and_sync_with_theme(&app_handle, &state_cloned, true)
+                            .await;
                 }
-                #[cfg(target_os = "linux")]
-                if let Ok(theme) = tokio::task::spawn_blocking(detect_panel_theme).await {
-                    apply_detected_theme(&app_handle, theme);
+            });
+        }
+        TrayMenuAction::ToggleFavorite { favorite_key } => {
+            let app_handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    let state_cloned = state.inner().clone();
+                    if let Err(err) = monitor::toggle_favorite_and_sync(
+                        &app_handle,
+                        &state_cloned,
+                        &favorite_key,
+                    )
+                    .await
+                    {
+                        let res = ActionResult {
+                            ok: false,
+                            message: err,
+                            requires_elevation: false,
+                        };
+                        let app_for_feedback = app_handle.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            report_action_feedback(&app_for_feedback, &res);
+                        })
+                        .await;
+                    }
                 }
             });
         }
@@ -656,28 +1076,33 @@ fn handle_menu_event(app: &AppHandle, menu_id: &str) {
                 }
             });
         }
-        TrayMenuAction::StopProcess { pid } => {
-            spawn_signal_and_refresh(app.clone(), pid, false);
+        TrayMenuAction::StopProcess { pids } => {
+            spawn_signal_and_refresh(app.clone(), pids, false);
         }
-        TrayMenuAction::ForceKillProcess { pid } => {
-            spawn_signal_and_refresh(app.clone(), pid, true);
+        TrayMenuAction::ForceKillProcess { pids } => {
+            spawn_signal_and_refresh(app.clone(), pids, true);
         }
     }
 }
 
-fn spawn_signal_and_refresh(app: AppHandle, pid: u32, force: bool) {
+fn spawn_signal_and_refresh(app: AppHandle, pids: Vec<u32>, force: bool) {
     tauri::async_runtime::spawn(async move {
+        let fallback_label = pids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
         let res = tokio::task::spawn_blocking(move || {
             if force {
-                actions::kill_process(pid)
+                actions::kill_processes(&pids)
             } else {
-                actions::stop_process(pid)
+                actions::stop_processes(&pids)
             }
         })
         .await
         .unwrap_or(ActionResult {
             ok: false,
-            message: format!("Failed to signal PID {pid}."),
+            message: format!("Failed to signal PID {fallback_label}."),
             requires_elevation: false,
         });
 
@@ -730,7 +1155,7 @@ fn report_action_feedback(app: &AppHandle, result: &ActionResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{DockerMeta, ServiceManager, SnapshotCounts, SourceType};
+    use crate::models::{compute_favorite_key, DockerMeta, ServiceManager, SnapshotCounts, SourceType};
 
     fn make_entry(
         port: u16,
@@ -748,11 +1173,14 @@ mod tests {
             .unwrap_or_else(|| "unknown".to_string());
         PortEntry {
             id: format!("{proto}:{port}:127.0.0.1:{pid_key}"),
+            favorite_key: compute_favorite_key(protocol, port, process_name, None, None),
             port,
             protocol,
             bind_address: "127.0.0.1".to_string(),
+            bind_addresses: vec!["127.0.0.1".to_string()],
             state: "LISTEN".to_string(),
             pid,
+            pids: pid.into_iter().collect(),
             ppid: Some(1),
             process_name: process_name.to_string(),
             exe_path: None,
@@ -796,7 +1224,8 @@ mod tests {
             entries.push(make_entry(port, Protocol::Tcp, Some(port as u32), "srv", false));
         }
 
-        let (total, selected) = select_tray_entries(&entries);
+        let empty_favs = HashSet::new();
+        let (total, selected) = select_tray_entries(&entries, &empty_favs);
         assert_eq!(total, 20);
         assert_eq!(selected.len(), MAX_TRAY_ENTRIES);
         assert!(selected.iter().all(|e| !e.is_core_os));
@@ -815,6 +1244,34 @@ mod tests {
         assert_eq!(selected[2].pid, Some(300));
 
         assert_eq!(selected[3].port, 4000);
+    }
+
+    #[test]
+    fn prioritizes_favorites_at_top_of_tray_within_cap() {
+        let mut entries = vec![
+            make_entry(53, Protocol::Udp, Some(10), "systemd-resolved", true),
+            make_entry(8000, Protocol::Tcp, Some(500), "uvicorn", false),
+            make_entry(9000, Protocol::Tcp, Some(600), "api", false),
+        ];
+        for port in 3000..3016 {
+            entries.push(make_entry(port, Protocol::Tcp, Some(port as u32), "srv", false));
+        }
+
+        let mut favs = HashSet::new();
+        favs.insert(entries[1].favorite_key.clone()); // 8000 uvicorn
+        favs.insert(entries[2].favorite_key.clone()); // 9000 api
+
+        let (total, selected) = select_tray_entries(&entries, &favs);
+        assert_eq!(total, 18);
+        assert_eq!(selected.len(), MAX_TRAY_ENTRIES);
+
+        // Favorites appear first in deterministic port order, even though their ports exceed the top-15 cutoff
+        assert_eq!(selected[0].port, 8000);
+        assert_eq!(selected[1].port, 9000);
+        assert_eq!(selected[2].port, 3000);
+
+        // Labels stay clean without star prefix
+        assert_eq!(format_row_label(&selected[0]), "8000 · uvicorn");
     }
 
     #[test]
@@ -889,7 +1346,11 @@ mod tests {
             counts: SnapshotCounts::default(),
         };
 
-        assert_eq!(build_fingerprint(&snap_a), build_fingerprint(&snap_same_menu));
+        let empty_favs = HashSet::new();
+        assert_eq!(
+            build_fingerprint(&snap_a, &empty_favs),
+            build_fingerprint(&snap_same_menu, &empty_favs)
+        );
 
         // Changing cwd changes Reveal Folder visibility -> fingerprint must change
         let mut e1_no_cwd = e1.clone();
@@ -899,7 +1360,10 @@ mod tests {
             entries: vec![e1_no_cwd],
             counts: SnapshotCounts::default(),
         };
-        assert_ne!(build_fingerprint(&snap_a), build_fingerprint(&snap_diff_cwd));
+        assert_ne!(
+            build_fingerprint(&snap_a, &empty_favs),
+            build_fingerprint(&snap_diff_cwd, &empty_favs)
+        );
 
         // Changing bind address changes Open/Copy URL -> fingerprint must change
         let mut e1_diff_bind = e1.clone();
@@ -909,18 +1373,34 @@ mod tests {
             entries: vec![e1_diff_bind],
             counts: SnapshotCounts::default(),
         };
-        assert_ne!(build_fingerprint(&snap_a), build_fingerprint(&snap_diff_bind));
+        assert_ne!(
+            build_fingerprint(&snap_a, &empty_favs),
+            build_fingerprint(&snap_diff_bind, &empty_favs)
+        );
 
         // Adding a core OS entry does NOT affect non-OS tray fingerprint
         let snap_with_os = PortSnapshot {
             timestamp_ms: 9000,
             entries: vec![
-                e1,
+                e1.clone(),
                 make_entry(53, Protocol::Udp, Some(10), "systemd-resolved", true),
             ],
             counts: SnapshotCounts::default(),
         };
-        assert_eq!(build_fingerprint(&snap_a), build_fingerprint(&snap_with_os));
+        assert_eq!(
+            build_fingerprint(&snap_a, &empty_favs),
+            build_fingerprint(&snap_with_os, &empty_favs)
+        );
+
+        // Toggling favorite state changes fingerprint even for a single entry so submenu label updates
+        let mut favs = HashSet::new();
+        favs.insert(e1.favorite_key.clone());
+        let fp_unfav = build_fingerprint(&snap_a, &empty_favs);
+        let fp_fav = build_fingerprint(&snap_a, &favs);
+        assert_ne!(fp_unfav, fp_fav);
+        assert!(!fp_unfav.items[0].is_favorite);
+        assert!(fp_fav.items[0].is_favorite);
+        assert_eq!(fp_fav.items[0].favorite_key, e1.favorite_key);
     }
 
     #[test]
@@ -1006,5 +1486,58 @@ mod tests {
             classify_linux_panel_theme(None, None, None, None),
             PanelTheme::Dark
         );
+    }
+
+    #[test]
+    fn resolves_static_and_dynamic_menu_actions_reliably() {
+        let mut dynamic = HashMap::new();
+        dynamic.insert(
+            "port:open:tcp:3000:127.0.0.1:42".to_string(),
+            TrayMenuAction::OpenBrowser {
+                port: 3000,
+                bind_address: "127.0.0.1".to_string(),
+            },
+        );
+        dynamic.insert(
+            "port:favorite:tcp:3000:127.0.0.1:42".to_string(),
+            TrayMenuAction::ToggleFavorite {
+                favorite_key: "tcp:3000:proc:node".to_string(),
+            },
+        );
+
+        // Static menu IDs always resolve even without being in the dynamic actions map
+        assert_eq!(
+            resolve_menu_action(&dynamic, MENU_ID_REFRESH),
+            Some(TrayMenuAction::Refresh)
+        );
+        assert_eq!(
+            resolve_menu_action(&dynamic, MENU_ID_QUIT),
+            Some(TrayMenuAction::Quit)
+        );
+        assert_eq!(
+            resolve_menu_action(&dynamic, MENU_ID_OPEN_APP),
+            Some(TrayMenuAction::ShowWindow)
+        );
+        assert_eq!(
+            resolve_menu_action(&dynamic, MENU_ID_SHOW_ALL),
+            Some(TrayMenuAction::ShowWindow)
+        );
+        assert_eq!(resolve_menu_action(&dynamic, MENU_ID_HEADER), None);
+
+        // Dynamic port actions resolve from the map
+        assert_eq!(
+            resolve_menu_action(&dynamic, "port:open:tcp:3000:127.0.0.1:42"),
+            Some(TrayMenuAction::OpenBrowser {
+                port: 3000,
+                bind_address: "127.0.0.1".to_string(),
+            })
+        );
+        assert_eq!(
+            resolve_menu_action(&dynamic, "port:favorite:tcp:3000:127.0.0.1:42"),
+            Some(TrayMenuAction::ToggleFavorite {
+                favorite_key: "tcp:3000:proc:node".to_string(),
+            })
+        );
+        assert_eq!(resolve_menu_action(&dynamic, "unknown:id"), None);
     }
 }

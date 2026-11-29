@@ -1,6 +1,6 @@
 [package]
 name = "iport"
-version = "0.1.1"
+version = "0.1.2"
 description = "Manage listening ports in one place"
 authors = ["yegekucuk"]
 license = "MIT"
@@ -28,6 +28,12 @@ bollard = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk-sys = "0.18"
+gdk-sys = "0.18"
+gdk-pixbuf = "0.18"
+glib = "0.18"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 netstat2 = "0.11"

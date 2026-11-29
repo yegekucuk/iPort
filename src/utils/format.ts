@@ -41,6 +41,29 @@ export function formatUptime(secs: number | null): string {
   return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
 }
 
+export function isIpv6Address(address: string): boolean {
+  return address.trim().includes(":");
+}
+
+export function hasMergedIpv6(bindAddresses: string[], primaryBind: string): boolean {
+  if (isIpv6Address(primaryBind)) {
+    return false;
+  }
+  return bindAddresses.some((addr) => isIpv6Address(addr));
+}
+
+export function formatBindAddresses(bindAddresses: string[], fallbackBind: string): string {
+  const unique = bindAddresses.length > 0 ? bindAddresses : [fallbackBind];
+  return unique.join(", ");
+}
+
+export function entryPids(entry: { pid: number | null; pids?: number[] }): number[] {
+  if (entry.pids && entry.pids.length > 0) {
+    return entry.pids;
+  }
+  return entry.pid !== null ? [entry.pid] : [];
+}
+
 export function buildPortUrl(
   port: number,
   bindAddress: string,

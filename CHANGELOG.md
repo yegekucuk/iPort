@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
+### Added
+- Custom taskbar tray popover (`tray-popover` window, anchored via `GtkStatusIcon` on Linux X11 with automatic native AppIndicator fallback on pure Wayland, and native tray left-click on macOS/Windows) that stays open on **Refresh**, **Add/Remove Favorites**, **Copy URL**, **Reveal Folder**, **Stop Process**, and **Force Kill**, and closes only on **Open iPort**, **Quit iPort**, **Open in Browser**, **Escape**, or clicking outside.
+- Persistent process favorites (`favorites.json` in app config directory) with row/inspector star toggle, `f` keyboard shortcut, tray `Add to Favorites` / `Remove from Favorites` toggle, pinned top ordering in the app table, and priority top ordering in the system tray menu.
+- IPv4 + IPv6 dual-stack deduplication across both the app table and system tray (merging same-PID dual-stack listeners, separate-PID Docker `docker-proxy` pairs, and unresolved/synthetic dual-stack sockets), compact `+v6` bind badge with full addresses in the inspector, and multi-PID Stop/Force Kill support.
+
+### Fixed
+- Fixed system tray **Refresh** causing the app to crash/close on Linux by mutating dynamic tray menu entries in place on a persistent `Menu`, routing all tray/window UI operations onto the GTK main thread, serializing refreshes, and adding an `ExitRequested` guard for tray-resident lifecycle.
+
 ## [0.1.1] - 2026-11-29
 
 ### Added
@@ -26,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - System-adaptive Light/Dark themes with GNOME/Yaru accent color synchronization.
 - Cross-platform packaging and automated GitHub Releases for Linux (`.deb`, `.rpm`, `.AppImage`), macOS (`.dmg` Apple Silicon & Intel), and Windows (`.msi`, `-setup.exe`).
 
-[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/yegekucuk/iPort/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/yegekucuk/iPort/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yegekucuk/iPort/releases/tag/v0.1.0

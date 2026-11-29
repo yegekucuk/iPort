@@ -3,18 +3,25 @@ import {
   ExternalLink,
   FolderOpen,
   Square,
+  Star,
   X,
   Zap,
 } from "lucide-react";
 import type { PortEntry } from "../../types/port";
 import { categoryLabel } from "../../utils/filter";
-import { buildPortUrl } from "../../utils/format";
+import {
+  buildPortUrl,
+  entryPids,
+  formatBindAddresses,
+} from "../../utils/format";
 
 interface PortInspectorProps {
   entry: PortEntry;
+  isFavorite: boolean;
   pendingKillId: string | null;
   busyPids: Set<number>;
   onClose: () => void;
+  onToggleFavorite: (entry: PortEntry) => void;
   onCopyText: (text: string, label: string) => void;
   onOpenBrowser: (entry: PortEntry) => void;
   onRevealFolder: (path: string) => void;
@@ -24,26 +31,30 @@ interface PortInspectorProps {
 
 export function PortInspector({
   entry,
+  isFavorite,
   pendingKillId,
   busyPids,
   onClose,
+  onToggleFavorite,
   onCopyText,
   onOpenBrowser,
   onRevealFolder,
   onStopProcess,
   onForceKillClick,
 }: PortInspectorProps) {
-  const pid = entry.pid;
-  const busy = pid !== null && busyPids.has(pid);
+  const pids = entryPids(entry);
+  const busy = pids.some((p) => busyPids.has(p));
   const killArmed = pendingKillId === entry.id;
   const url = buildPortUrl(entry.port, entry.bindAddress);
+  const fullBinds = formatBindAddresses(entry.bindAddresses ?? [], entry.bindAddress);
+  const pidDisplay = pids.length > 0 ? pids.join(", ") : "—";
   const actions = entry.availableActions;
   const canOpenBrowser =
     entry.protocol === "tcp" && actions.includes("open_browser");
   const canRevealFolder =
     Boolean(entry.cwd) && actions.includes("reveal_folder");
-  const canStop = pid !== null && actions.includes("stop");
-  const canForceKill = pid !== null && actions.includes("force_kill");
+  const canStop = pids.length > 0 && actions.includes("stop");
+  const canForceKill = pids.length > 0 && actions.includes("force_kill");
 
   return (
     <section
@@ -71,6 +82,21 @@ export function PortInspector({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(entry)}
+              title={isFavorite ? "Remove from Favorites (f)" : "Add to Favorites (f)"}
+              aria-pressed={isFavorite}
+              className={`adw-flat-btn h-7 px-2.5 text-[12px] flex items-center gap-1.5 border border-[var(--border-color)] cursor-pointer ${
+                isFavorite
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-[var(--window-fg-color)]"
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${isFavorite ? "fill-current" : ""}`} />
+              <span>{isFavorite ? "Favorited" : "Favorite"}</span>
+            </button>
+
             {canOpenBrowser && (
               <button
                 type="button"
@@ -145,7 +171,7 @@ export function PortInspector({
                   {entry.docker.image}
                 </code>
               </div>
-              <div className="font-mono-tabular text-[11.5px] text-[var(--muted-fg-color)] flex items-center gap-3 shrink-0">
+              <div className="font-mono-tabular text-[11.5px] text-[var(--muted-fg-color)] flex items-center flex-wrap gap-x-3 gap-y-1 min-w-0">
                 <span>
                   :{entry.port} → :{entry.docker.containerPort}/{entry.protocol}
                 </span>
@@ -210,10 +236,10 @@ export function PortInspector({
                 {entry.exePath ?? "—"}
               </code>
             </div>
-            <div className="font-mono-tabular text-[11.5px] text-[var(--muted-fg-color)] flex items-center gap-3 shrink-0">
-              <span>PID {entry.pid ?? "—"}</span>
+            <div className="font-mono-tabular text-[11.5px] text-[var(--muted-fg-color)] flex items-center flex-wrap gap-x-3 gap-y-1 min-w-0">
+              <span>PID {pidDisplay}</span>
               <span>PPID {entry.ppid ?? "—"}</span>
-              <span>{entry.bindAddress}</span>
+              <span>Bind {fullBinds}</span>
               <span>{entry.state}</span>
               <span>{categoryLabel(entry.category)}</span>
             </div>

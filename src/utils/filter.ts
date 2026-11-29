@@ -36,7 +36,9 @@ export function filterEntries(
       entry.runtime ?? "",
       entry.projectName ?? "",
       entry.bindAddress,
+      ...(entry.bindAddresses ?? []),
       entry.pid !== null ? String(entry.pid) : "",
+      ...(entry.pids ?? []).map(String),
       entry.commandLine,
       entry.cwd ?? "",
       entry.docker?.containerName ?? "",
@@ -49,6 +51,22 @@ export function filterEntries(
 
     return haystack.includes(normalized) || (portQuery.length > 0 && String(entry.port).includes(portQuery));
   });
+}
+
+export function partitionByFavorites<T>(
+  items: T[],
+  isFavorite: (item: T) => boolean,
+): T[] {
+  const favorites: T[] = [];
+  const rest: T[] = [];
+  for (const item of items) {
+    if (isFavorite(item)) {
+      favorites.push(item);
+    } else {
+      rest.push(item);
+    }
+  }
+  return [...favorites, ...rest];
 }
 
 export function categoryLabel(category: PortEntry["category"]): string {

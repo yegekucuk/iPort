@@ -52,11 +52,14 @@ function computePreviewCounts(entries: PortEntry[]): SnapshotCounts {
 const PREVIEW_ENTRIES: PortEntry[] = [
     {
       id: "tcp:3000:127.0.0.1:4120",
+      favoriteKey: "tcp:3000:project:web-admin",
       port: 3000,
       protocol: "tcp",
       bindAddress: "127.0.0.1",
+      bindAddresses: ["127.0.0.1", "::1"],
       state: "LISTEN",
       pid: 4120,
+      pids: [4120],
       ppid: 3980,
       processName: "node",
       exePath: "/usr/bin/node",
@@ -77,15 +80,18 @@ const PREVIEW_ENTRIES: PortEntry[] = [
     },
     {
       id: "tcp:5432:127.0.0.1:2890",
+      favoriteKey: "tcp:5432:docker:postgres-dev",
       port: 5432,
       protocol: "tcp",
-      bindAddress: "127.0.0.1",
+      bindAddress: "0.0.0.0",
+      bindAddresses: ["0.0.0.0", "::"],
       state: "LISTEN",
       pid: 2890,
+      pids: [2890, 2897],
       ppid: 1,
       processName: "docker-proxy",
       exePath: "/usr/bin/docker-proxy",
-      commandLine: "/usr/bin/docker-proxy -proto tcp -host-ip 127.0.0.1 -host-port 5432 -container-port 5432",
+      commandLine: "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 5432 -container-port 5432",
       cwd: null,
       projectName: "iport-stack",
       cpuPercent: 0.2,
@@ -110,11 +116,14 @@ const PREVIEW_ENTRIES: PortEntry[] = [
     },
     {
       id: "tcp:5433:127.0.0.1:7124",
+      favoriteKey: "tcp:5433:proc:ssh",
       port: 5433,
       protocol: "tcp",
       bindAddress: "127.0.0.1",
+      bindAddresses: ["127.0.0.1"],
       state: "LISTEN",
       pid: 7124,
+      pids: [7124],
       ppid: 6900,
       processName: "ssh",
       exePath: "/usr/bin/ssh",
@@ -135,11 +144,14 @@ const PREVIEW_ENTRIES: PortEntry[] = [
     },
     {
       id: "tcp:8000:0.0.0.0:4892",
+      favoriteKey: "tcp:8000:project:api-core",
       port: 8000,
       protocol: "tcp",
       bindAddress: "0.0.0.0",
+      bindAddresses: ["0.0.0.0"],
       state: "LISTEN",
       pid: 4892,
+      pids: [4892],
       ppid: 4810,
       processName: "python3",
       exePath: "/usr/bin/python3",
@@ -160,11 +172,14 @@ const PREVIEW_ENTRIES: PortEntry[] = [
     },
     {
       id: "tcp:11434:127.0.0.1:2104",
+      favoriteKey: "tcp:11434:proc:ollama",
       port: 11434,
       protocol: "tcp",
       bindAddress: "127.0.0.1",
+      bindAddresses: ["127.0.0.1"],
       state: "LISTEN",
       pid: 2104,
+      pids: [2104],
       ppid: 1,
       processName: "ollama",
       exePath: "/usr/local/bin/ollama",
@@ -185,11 +200,14 @@ const PREVIEW_ENTRIES: PortEntry[] = [
     },
     {
       id: "udp:53:127.0.0.53:612",
+      favoriteKey: "udp:53:proc:systemd-resolved",
       port: 53,
       protocol: "udp",
       bindAddress: "127.0.0.53",
+      bindAddresses: ["127.0.0.53"],
       state: "UNCONN",
       pid: 612,
+      pids: [612],
       ppid: 1,
       processName: "systemd-resolved",
       exePath: "/usr/lib/systemd/systemd-resolved",
@@ -269,6 +287,109 @@ export async function subscribeTrayFeedback(
   });
 }
 
+export async function subscribePopoverShown(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen("tray:popover-shown", () => {
+    handler();
+  });
+}
+
+export async function hideTrayPopover(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("hide_tray_popover");
+}
+
+export async function openMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_main_window");
+}
+
+export async function quitApp(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("quit_app");
+}
+
+export async function resizeTrayPopover(height: number): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("resize_tray_popover", { height });
+}
+
+export async function copyTextNative(text: string): Promise<ActionResult> {
+  if (!isTauriRuntime()) {
+    const ok = await copyToClipboard(text);
+    return {
+      ok,
+      message: ok ? "Copied to clipboard" : "Failed to copy to clipboard",
+      requiresElevation: false,
+    };
+  }
+  return invoke<ActionResult>("copy_to_clipboard", { text });
+}
+
+const PREVIEW_FAVORITES_STORAGE_KEY = "iport:preview-favorites";
+
+function loadPreviewFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(PREVIEW_FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchFavorites(): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    return loadPreviewFavorites();
+  }
+  return invoke<string[]>("get_favorites");
+}
+
+export async function toggleFavorite(favoriteKey: string): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    const set = new Set(loadPreviewFavorites());
+    if (set.has(favoriteKey)) {
+      set.delete(favoriteKey);
+    } else {
+      set.add(favoriteKey);
+    }
+    const next = Array.from(set).sort();
+    try {
+      localStorage.setItem(PREVIEW_FAVORITES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+    return next;
+  }
+  return invoke<string[]>("toggle_favorite", { favoriteKey });
+}
+
+export async function subscribeFavoritesUpdated(
+  handler: (favorites: string[]) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<string[]>("favorites:updated", (event) => {
+    handler(event.payload);
+  });
+}
+
 export async function stopProcess(pid: number): Promise<ActionResult> {
   if (!isTauriRuntime()) {
     return { ok: false, message: "Process control requires Tauri desktop runtime.", requiresElevation: false };
@@ -281,6 +402,20 @@ export async function killProcess(pid: number): Promise<ActionResult> {
     return { ok: false, message: "Process control requires Tauri desktop runtime.", requiresElevation: false };
   }
   return invoke<ActionResult>("kill_process", { pid });
+}
+
+export async function stopProcesses(pids: number[]): Promise<ActionResult> {
+  if (!isTauriRuntime()) {
+    return { ok: false, message: "Process control requires Tauri desktop runtime.", requiresElevation: false };
+  }
+  return invoke<ActionResult>("stop_processes", { pids });
+}
+
+export async function killProcesses(pids: number[]): Promise<ActionResult> {
+  if (!isTauriRuntime()) {
+    return { ok: false, message: "Process control requires Tauri desktop runtime.", requiresElevation: false };
+  }
+  return invoke<ActionResult>("kill_processes", { pids });
 }
 
 export async function openInBrowser(

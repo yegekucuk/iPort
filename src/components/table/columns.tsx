@@ -1,17 +1,22 @@
 import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
-import { Copy, ExternalLink, Square, Zap } from "lucide-react";
+import { Copy, ExternalLink, Square, Star, Zap } from "lucide-react";
 import type { PortEntry } from "../../types/port";
 import { categoryLabel } from "../../utils/filter";
 import {
+  entryPids,
+  formatBindAddresses,
   formatCpu,
   formatMemory,
   formatUptime,
+  hasMergedIpv6,
   shortenPath,
 } from "../../utils/format";
 
 export interface TableActionCallbacks {
   pendingKillId: string | null;
   busyPids: Set<number>;
+  favorites: Set<string>;
+  onToggleFavorite: (entry: PortEntry) => void;
   onOpenBrowser: (entry: PortEntry) => void;
   onCopyUrl: (entry: PortEntry) => void;
   onStopProcess: (entry: PortEntry) => void;
@@ -43,12 +48,37 @@ export function buildPortColumns(
   return [
     columnHelper.accessor("port", {
       header: "Port",
-      size: 132,
+      size: 140,
       sortDescFirst: false,
       cell: (info) => {
         const entry = info.row.original;
+        const isFav = callbacks.favorites.has(entry.favoriteKey);
+        const displayName =
+          entry.docker?.containerName || entry.framework || entry.processName;
+        const favLabel = isFav
+          ? `Remove :${entry.port} (${displayName}) from Favorites`
+          : `Add :${entry.port} (${displayName}) to Favorites`;
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              title={isFav ? "Remove from Favorites (f)" : "Add to Favorites (f)"}
+              aria-label={favLabel}
+              aria-pressed={isFav}
+              onClick={(e) => {
+                e.stopPropagation();
+                callbacks.onToggleFavorite(entry);
+              }}
+              className={`-ml-1 w-6 h-6 rounded-[5px] flex items-center justify-center shrink-0 transition-opacity cursor-pointer ${
+                isFav
+                  ? "text-amber-500 dark:text-amber-400 opacity-100"
+                  : "text-[var(--subtle-fg-color)] opacity-35 group-hover:opacity-100 focus-visible:opacity-100 hover:text-amber-500 dark:hover:text-amber-400"
+              }`}
+            >
+              <Star
+                className={`w-3.5 h-3.5 ${isFav ? "fill-current" : ""}`}
+              />
+            </button>
             <span
               className="w-2 h-2 rounded-full shrink-0"
               style={{
@@ -61,7 +91,7 @@ export function buildPortColumns(
             <span className="font-mono-tabular font-semibold text-[13px] text-[var(--window-fg-color)]">
               :{entry.port}
             </span>
-            <span className="font-mono-tabular text-[10.5px] uppercase px-1.5 py-0.5 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)]">
+            <span className="font-mono-tabular text-[10.5px] uppercase px-1 py-0.5 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)]">
               {entry.protocol}
             </span>
           </div>
@@ -134,12 +164,12 @@ export function buildPortColumns(
 
     columnHelper.accessor("category", {
       header: "Category",
-      size: 100,
+      size: 90,
       cell: (info) => {
         const cat = info.getValue();
         return (
           <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-medium ${categoryBadgeStyle(cat)}`}
+            className={`inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-medium whitespace-nowrap ${categoryBadgeStyle(cat)}`}
           >
             {categoryLabel(cat)}
           </span>
@@ -150,22 +180,42 @@ export function buildPortColumns(
     columnHelper.accessor("bindAddress", {
       header: "Bind",
       size: 120,
-      cell: (info) => (
-        <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
-          {info.getValue()}
-        </span>
-      ),
+      cell: (info) => {
+        const entry = info.row.original;
+        const mergedV6 = hasMergedIpv6(entry.bindAddresses ?? [], entry.bindAddress);
+        const fullBinds = formatBindAddresses(entry.bindAddresses ?? [], entry.bindAddress);
+        return (
+          <div
+            className="inline-flex items-center gap-1 whitespace-nowrap"
+            title={mergedV6 ? `Bound addresses: ${fullBinds}` : entry.bindAddress}
+          >
+            <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
+              {entry.bindAddress}
+            </span>
+            {mergedV6 && (
+              <span className="font-mono-tabular text-[10px] font-medium px-1 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--subtle-fg-color)]">
+                +v6
+              </span>
+            )}
+          </div>
+        );
+      },
     }) as ColumnDef<PortEntry, unknown>,
 
     columnHelper.accessor((row) => row.pid ?? -1, {
       id: "pid",
       header: "PID",
-      size: 76,
+      size: 64,
       cell: (info) => {
-        const pid = info.row.original.pid;
+        const entry = info.row.original;
+        const pids = entryPids(entry);
+        const title = pids.length > 1 ? `PIDs: ${pids.join(", ")}` : undefined;
         return (
-          <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
-            {pid ?? "—"}
+          <span
+            className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]"
+            title={title}
+          >
+            {entry.pid ?? "—"}
           </span>
         );
       },
@@ -173,7 +223,7 @@ export function buildPortColumns(
 
     columnHelper.accessor("memoryBytes", {
       header: "CPU / RAM",
-      size: 126,
+      size: 110,
       cell: (info) => {
         const entry = info.row.original;
         return (
@@ -187,7 +237,7 @@ export function buildPortColumns(
     columnHelper.accessor((row) => row.uptimeSecs ?? -1, {
       id: "uptime",
       header: "Uptime",
-      size: 78,
+      size: 68,
       cell: (info) => (
         <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
           {formatUptime(info.row.original.uptimeSecs)}
@@ -198,18 +248,18 @@ export function buildPortColumns(
     columnHelper.display({
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
-      size: 152,
+      size: 136,
       cell: (info) => {
         const entry = info.row.original;
-        const pid = entry.pid;
-        const busy = pid !== null && callbacks.busyPids.has(pid);
+        const pids = entryPids(entry);
+        const busy = pids.some((p) => callbacks.busyPids.has(p));
         const killArmed = callbacks.pendingKillId === entry.id;
         const actions = entry.availableActions;
         const canOpenBrowser =
           entry.protocol === "tcp" && actions.includes("open_browser");
         const canCopyUrl = actions.includes("copy_url");
-        const canStop = pid !== null && actions.includes("stop");
-        const canForceKill = pid !== null && actions.includes("force_kill");
+        const canStop = pids.length > 0 && actions.includes("stop");
+        const canForceKill = pids.length > 0 && actions.includes("force_kill");
 
         return (
           <div

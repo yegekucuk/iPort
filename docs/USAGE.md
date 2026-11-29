@@ -36,7 +36,8 @@ You can reveal OS ports anytime by clicking the **System** chip or the **"X OS p
 
 Available actions adapt automatically to each entry (for example, UDP ports do not show **Open Browser**, and entries without a readable working directory hide **Files**):
 
-- **Open Browser:** Opens `http://localhost:<port>` (or the bound address) in your default browser.
+- **Favorite (`f`):** Pins a process/port to the top of both the app table and the taskbar tray popover across restarts.
+- **Open Browser:** Opens `http://localhost:<port>` (or the bound address, preferring IPv4 for dual-stack listeners) in your default browser.
 - **Copy URL / Copy Port:** Copies the full URL or port number to your clipboard.
 - **Files (Reveal Folder):** Opens the process working directory in your system file manager.
 - **Stop (`SIGTERM`):** Sends a graceful termination signal to the owning process.
@@ -53,6 +54,7 @@ Available actions adapt automatically to each entry (for example, UDP ports do n
 | `↓` or `j` | Select next row |
 | `↑` or `k` | Select previous row |
 | `r` | Trigger an immediate port scan refresh |
+| `f` | Toggle Favorite for the selected row |
 | `o` | Open the selected TCP port in your default browser |
 | `c` | Copy the selected port's URL to clipboard |
 | `x` | Gracefully stop (`SIGTERM`) the selected process |

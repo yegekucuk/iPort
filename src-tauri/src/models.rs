@@ -69,11 +69,14 @@ pub struct DockerMeta {
 #[serde(rename_all = "camelCase")]
 pub struct PortEntry {
     pub id: String,
+    pub favorite_key: String,
     pub port: u16,
     pub protocol: Protocol,
     pub bind_address: String,
+    pub bind_addresses: Vec<String>,
     pub state: String,
     pub pid: Option<u32>,
+    pub pids: Vec<u32>,
     pub ppid: Option<u32>,
     pub process_name: String,
     pub exe_path: Option<String>,
@@ -91,6 +94,38 @@ pub struct PortEntry {
     pub service_manager: ServiceManager,
     pub docker: Option<DockerMeta>,
     pub available_actions: Vec<ManagedAction>,
+}
+
+pub fn compute_favorite_key(
+    protocol: Protocol,
+    port: u16,
+    process_name: &str,
+    project_name: Option<&str>,
+    docker: Option<&DockerMeta>,
+) -> String {
+    let proto = match protocol {
+        Protocol::Tcp => "tcp",
+        Protocol::Udp => "udp",
+    };
+
+    let identity = if let Some(container_name) = docker
+        .map(|d| d.container_name.trim())
+        .filter(|s| !s.is_empty())
+    {
+        format!("docker:{}", container_name.to_ascii_lowercase())
+    } else if let Some(project) = project_name.map(str::trim).filter(|s| !s.is_empty()) {
+        format!("project:{}", project.to_ascii_lowercase())
+    } else {
+        let proc_norm = process_name.trim().to_ascii_lowercase();
+        let proc_key = if proc_norm.is_empty() {
+            "unknown"
+        } else {
+            proc_norm.as_str()
+        };
+        format!("proc:{proc_key}")
+    };
+
+    format!("{proto}:{port}:{identity}")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

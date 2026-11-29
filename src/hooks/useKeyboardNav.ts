@@ -9,6 +9,7 @@ interface UseKeyboardNavOptions {
   searchInputRef: RefObject<HTMLInputElement | null>;
   onSelect: (id: string | null) => void;
   onClearSearch: () => void;
+  onToggleFavorite: (entry: PortEntry) => void;
   onOpenBrowser: (entry: PortEntry) => void;
   onCopyUrl: (entry: PortEntry) => void;
   onStopProcess: (entry: PortEntry) => void;
@@ -36,6 +37,7 @@ export function useKeyboardNav({
   searchInputRef,
   onSelect,
   onClearSearch,
+  onToggleFavorite,
   onOpenBrowser,
   onCopyUrl,
   onStopProcess,
@@ -112,7 +114,10 @@ export function useKeyboardNav({
         return;
       }
 
-      if (
+      if (event.key === "f") {
+        event.preventDefault();
+        onToggleFavorite(selected);
+      } else if (
         event.key === "o" &&
         selected.protocol === "tcp" &&
         selected.availableActions.includes("open_browser")
@@ -127,7 +132,7 @@ export function useKeyboardNav({
         onCopyUrl(selected);
       } else if (
         event.key === "x" &&
-        selected.pid !== null &&
+        (selected.pid !== null || (selected.pids?.length ?? 0) > 0) &&
         selected.availableActions.includes("stop")
       ) {
         event.preventDefault();
@@ -179,6 +184,7 @@ export function useKeyboardNav({
     searchInputRef,
     onSelect,
     onClearSearch,
+    onToggleFavorite,
     onOpenBrowser,
     onCopyUrl,
     onStopProcess,

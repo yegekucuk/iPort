@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Radio } from "lucide-react";
 import type { FilterChip, PortEntry } from "../../types/port";
+import { partitionByFavorites } from "../../utils/filter";
 import { buildPortColumns, type TableActionCallbacks } from "./columns";
 
 interface PortTableProps extends TableActionCallbacks {
@@ -32,6 +33,8 @@ export function PortTable({
   onClearFilters,
   pendingKillId,
   busyPids,
+  favorites,
+  onToggleFavorite,
   onOpenBrowser,
   onCopyUrl,
   onStopProcess,
@@ -46,6 +49,8 @@ export function PortTable({
       buildPortColumns({
         pendingKillId,
         busyPids,
+        favorites,
+        onToggleFavorite,
         onOpenBrowser,
         onCopyUrl,
         onStopProcess,
@@ -54,6 +59,8 @@ export function PortTable({
     [
       pendingKillId,
       busyPids,
+      favorites,
+      onToggleFavorite,
       onOpenBrowser,
       onCopyUrl,
       onStopProcess,
@@ -72,7 +79,14 @@ export function PortTable({
     getRowId: (row) => row.id,
   });
 
-  const rows = table.getRowModel().rows;
+  const sortedRows = table.getRowModel().rows;
+  const rows = useMemo(
+    () =>
+      partitionByFavorites(sortedRows, (row) =>
+        favorites.has(row.original.favoriteKey),
+      ),
+    [sortedRows, favorites],
+  );
 
   useLayoutEffect(() => {
     if (orderedEntriesRef) {
@@ -173,7 +187,7 @@ export function PortTable({
           ))}
         </thead>
         <tbody>
-          {table.getRowModel().rows.map((row) => {
+          {rows.map((row) => {
             const entry = row.original;
             const selected = entry.id === selectedId;
             return (
@@ -181,7 +195,7 @@ export function PortTable({
                 key={row.id}
                 onClick={() => onSelect(entry.id)}
                 aria-selected={selected}
-                className={`h-[44px] border-b border-[var(--hairline-color)] cursor-pointer transition-colors ${
+                className={`group h-[44px] border-b border-[var(--hairline-color)] cursor-pointer transition-colors ${
                   selected
                     ? "bg-[var(--accent-soft-bg)]"
                     : "hover:bg-[var(--hover-bg-color)]"

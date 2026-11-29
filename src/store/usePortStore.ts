@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchSystemTheme } from "../lib/tauri";
+import {
+  fetchFavorites,
+  fetchSystemTheme,
+  subscribeFavoritesUpdated,
+  toggleFavorite as toggleFavoriteRemote,
+} from "../lib/tauri";
 import type { FilterChip, SystemThemeInfo, ThemeMode } from "../types/port";
 
 export interface ToastItem {
@@ -30,10 +35,59 @@ export function usePortStore() {
   const [systemTheme, setSystemTheme] = useState<SystemThemeInfo | null>(null);
   const [pendingKillId, setPendingKillId] = useState<string | null>(null);
   const [busyPids, setBusyPids] = useState<Set<number>>(new Set());
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const toastCounter = useRef(0);
   const killResetTimer = useRef<number | null>(null);
+  const busyPidsRef = useRef<Set<number>>(new Set());
+  const isMountedRef = useRef(true);
+  const pendingFavoriteToggles = useRef(0);
+  const favoritesVersionRef = useRef(0);
+  const favoriteQueue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    isMountedRef.current = true;
+    let unlisten: (() => void) | null = null;
+    const initialVersion = favoritesVersionRef.current;
+
+    fetchFavorites()
+      .then((keys) => {
+        if (
+          !active ||
+          pendingFavoriteToggles.current > 0 ||
+          favoritesVersionRef.current !== initialVersion
+        ) {
+          return;
+        }
+        favoritesVersionRef.current += 1;
+        setFavorites(new Set(keys));
+      })
+      .catch(() => {
+        // Keep empty favorites on startup error
+      });
+
+    subscribeFavoritesUpdated((keys) => {
+      if (!active || pendingFavoriteToggles.current > 0) return;
+      favoritesVersionRef.current += 1;
+      setFavorites(new Set(keys));
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      isMountedRef.current = false;
+      if (unlisten) {
+        unlisten();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -111,16 +165,94 @@ export function usePortStore() {
     }
   }, []);
 
-  const markPidBusy = useCallback((pid: number, busy: boolean) => {
-    setBusyPids((prev) => {
-      const next = new Set(prev);
+  const markPidsBusy = useCallback((pids: number[], busy: boolean) => {
+    const next = new Set(busyPidsRef.current);
+    for (const pid of pids) {
       if (busy) {
         next.add(pid);
       } else {
         next.delete(pid);
       }
+    }
+    busyPidsRef.current = next;
+    setBusyPids(next);
+  }, []);
+
+  const hasBusyPid = useCallback((pids: number[]) => {
+    return pids.some((pid) => busyPidsRef.current.has(pid));
+  }, []);
+
+  const toggleFavorite = useCallback((favoriteKey: string): Promise<boolean> => {
+    pendingFavoriteToggles.current += 1;
+    favoritesVersionRef.current += 1;
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(favoriteKey)) {
+        next.delete(favoriteKey);
+      } else {
+        next.add(favoriteKey);
+      }
       return next;
     });
+
+    const task = favoriteQueue.current.then(async (): Promise<boolean> => {
+      try {
+        const synced = await toggleFavoriteRemote(favoriteKey);
+        const syncedSet = new Set(synced);
+        pendingFavoriteToggles.current = Math.max(
+          0,
+          pendingFavoriteToggles.current - 1,
+        );
+        if (isMountedRef.current && pendingFavoriteToggles.current === 0) {
+          favoritesVersionRef.current += 1;
+          setFavorites(syncedSet);
+        }
+        return syncedSet.has(favoriteKey);
+      } catch {
+        pendingFavoriteToggles.current = Math.max(
+          0,
+          pendingFavoriteToggles.current - 1,
+        );
+        if (isMountedRef.current && pendingFavoriteToggles.current === 0) {
+          const resyncVersion = favoritesVersionRef.current;
+          try {
+            const latest = await fetchFavorites();
+            if (
+              isMountedRef.current &&
+              pendingFavoriteToggles.current === 0 &&
+              favoritesVersionRef.current === resyncVersion
+            ) {
+              favoritesVersionRef.current += 1;
+              setFavorites(new Set(latest));
+            }
+          } catch {
+            if (
+              isMountedRef.current &&
+              pendingFavoriteToggles.current === 0 &&
+              favoritesVersionRef.current === resyncVersion
+            ) {
+              setFavorites((prev) => {
+                const reverted = new Set(prev);
+                if (reverted.has(favoriteKey)) {
+                  reverted.delete(favoriteKey);
+                } else {
+                  reverted.add(favoriteKey);
+                }
+                return reverted;
+              });
+            }
+          }
+        }
+        throw new Error("Failed to update favorite.");
+      }
+    });
+
+    favoriteQueue.current = task.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return task;
   }, []);
 
   return {
@@ -137,7 +269,10 @@ export function usePortStore() {
     pendingKillId,
     armPendingKill,
     busyPids,
-    markPidBusy,
+    markPidsBusy,
+    hasBusyPid,
+    favorites,
+    toggleFavorite,
     toasts,
     pushToast,
     dismissToast,

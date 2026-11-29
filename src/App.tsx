@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StatusBar } from "./components/StatusBar";
 import { ToastStack } from "./components/ToastStack";
 import { TopBar } from "./components/TopBar";
@@ -9,15 +9,17 @@ import { usePortStream } from "./hooks/usePortStream";
 import {
   copyToClipboard,
   killProcess,
+  killProcesses,
   openInBrowser,
   revealInFolder,
   stopProcess,
+  stopProcesses,
   subscribeTrayFeedback,
 } from "./lib/tauri";
 import { usePortStore } from "./store/usePortStore";
 import type { ActionResult, PortEntry } from "./types/port";
 import { filterEntries } from "./utils/filter";
-import { buildPortUrl } from "./utils/format";
+import { buildPortUrl, entryPids } from "./utils/format";
 
 export function App() {
   const {
@@ -41,7 +43,10 @@ export function App() {
     pendingKillId,
     armPendingKill,
     busyPids,
-    markPidBusy,
+    markPidsBusy,
+    hasBusyPid,
+    favorites,
+    toggleFavorite,
     toasts,
     pushToast,
     dismissToast,
@@ -49,13 +54,6 @@ export function App() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const orderedEntriesRef = useRef<PortEntry[]>([]);
-  const [, setTick] = useState(0);
-
-  // Keep relative timestamp fresh in StatusBar
-  useEffect(() => {
-    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   // Surface tray action errors / elevation warnings as in-app toasts when window is visible
   useEffect(() => {
@@ -145,45 +143,77 @@ export function App() {
     [handleActionResult],
   );
 
-  const handleStopProcess = useCallback(
+  const handleToggleFavorite = useCallback(
     async (entry: PortEntry) => {
-      if (entry.pid === null) return;
-      markPidBusy(entry.pid, true);
       try {
-        const res = await stopProcess(entry.pid);
-        handleActionResult(res, true);
-      } finally {
-        markPidBusy(entry.pid, false);
+        await toggleFavorite(entry.favoriteKey);
+      } catch {
+        pushToast("error", "Failed to save favorite.");
       }
     },
-    [handleActionResult, markPidBusy],
+    [pushToast, toggleFavorite],
+  );
+
+  const handleStopProcess = useCallback(
+    async (entry: PortEntry) => {
+      const pids = entryPids(entry);
+      if (pids.length === 0 || hasBusyPid(pids)) return;
+      markPidsBusy(pids, true);
+      try {
+        const res =
+          pids.length > 1
+            ? await stopProcesses(pids)
+            : await stopProcess(pids[0]);
+        handleActionResult(res, true);
+      } finally {
+        markPidsBusy(pids, false);
+      }
+    },
+    [handleActionResult, hasBusyPid, markPidsBusy],
   );
 
   const handleForceKillClick = useCallback(
     async (entry: PortEntry) => {
-      if (entry.pid === null) return;
+      const pids = entryPids(entry);
+      if (pids.length === 0 || hasBusyPid(pids)) return;
       if (pendingKillId !== entry.id) {
         armPendingKill(entry.id);
-        pushToast("warning", `Click Kill again to send SIGKILL to PID ${entry.pid}`);
+        const pidLabel = pids.length > 1 ? `PIDs ${pids.join(", ")}` : `PID ${pids[0]}`;
+        pushToast("warning", `Click Kill again to send SIGKILL to ${pidLabel}`);
         return;
       }
 
       armPendingKill(null);
-      markPidBusy(entry.pid, true);
+      markPidsBusy(pids, true);
       try {
-        const res = await killProcess(entry.pid);
+        const res =
+          pids.length > 1
+            ? await killProcesses(pids)
+            : await killProcess(pids[0]);
         handleActionResult(res, true);
       } finally {
-        markPidBusy(entry.pid, false);
+        markPidsBusy(pids, false);
       }
     },
-    [armPendingKill, handleActionResult, markPidBusy, pendingKillId, pushToast],
+    [armPendingKill, handleActionResult, hasBusyPid, markPidsBusy, pendingKillId, pushToast],
   );
 
   const handleClearFilters = useCallback(() => {
     setActiveChip("all");
     setSearchQuery("");
   }, [setActiveChip, setSearchQuery]);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery("");
+  }, [setSearchQuery]);
+
+  const handleRefresh = useCallback(() => {
+    void triggerRefresh();
+  }, [triggerRefresh]);
+
+  const handleCloseInspector = useCallback(() => {
+    setSelectedId(null);
+  }, [setSelectedId]);
 
   const handleToggleSystem = useCallback(() => {
     setActiveChip((prev) => (prev === "system" ? "all" : "system"));
@@ -196,17 +226,12 @@ export function App() {
     searchQuery,
     searchInputRef,
     onSelect: setSelectedId,
-    onClearSearch: () => setSearchQuery(""),
-    onOpenBrowser: (entry) => {
-      void handleOpenBrowser(entry);
-    },
+    onClearSearch: handleClearSearch,
+    onToggleFavorite: handleToggleFavorite,
+    onOpenBrowser: handleOpenBrowser,
     onCopyUrl: handleCopyUrl,
-    onStopProcess: (entry) => {
-      void handleStopProcess(entry);
-    },
-    onRefresh: () => {
-      void triggerRefresh();
-    },
+    onStopProcess: handleStopProcess,
+    onRefresh: handleRefresh,
   });
 
   return (
@@ -221,9 +246,7 @@ export function App() {
         theme={theme}
         onCycleTheme={cycleTheme}
         isRefreshing={isRefreshing}
-        onRefresh={() => {
-          void triggerRefresh();
-        }}
+        onRefresh={handleRefresh}
         previewMode={previewMode}
       />
 
@@ -239,16 +262,12 @@ export function App() {
           onClearFilters={handleClearFilters}
           pendingKillId={pendingKillId}
           busyPids={busyPids}
-          onOpenBrowser={(entry) => {
-            void handleOpenBrowser(entry);
-          }}
+          favorites={favorites}
+          onToggleFavorite={handleToggleFavorite}
+          onOpenBrowser={handleOpenBrowser}
           onCopyUrl={handleCopyUrl}
-          onStopProcess={(entry) => {
-            void handleStopProcess(entry);
-          }}
-          onForceKillClick={(entry) => {
-            void handleForceKillClick(entry);
-          }}
+          onStopProcess={handleStopProcess}
+          onForceKillClick={handleForceKillClick}
         />
 
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -257,24 +276,16 @@ export function App() {
       {selectedEntry && (
         <PortInspector
           entry={selectedEntry}
+          isFavorite={favorites.has(selectedEntry.favoriteKey)}
           pendingKillId={pendingKillId}
           busyPids={busyPids}
-          onClose={() => setSelectedId(null)}
-          onCopyText={(text, label) => {
-            void handleCopyText(text, label);
-          }}
-          onOpenBrowser={(entry) => {
-            void handleOpenBrowser(entry);
-          }}
-          onRevealFolder={(path) => {
-            void handleRevealFolder(path);
-          }}
-          onStopProcess={(entry) => {
-            void handleStopProcess(entry);
-          }}
-          onForceKillClick={(entry) => {
-            void handleForceKillClick(entry);
-          }}
+          onClose={handleCloseInspector}
+          onToggleFavorite={handleToggleFavorite}
+          onCopyText={handleCopyText}
+          onOpenBrowser={handleOpenBrowser}
+          onRevealFolder={handleRevealFolder}
+          onStopProcess={handleStopProcess}
+          onForceKillClick={handleForceKillClick}
         />
       )}
 

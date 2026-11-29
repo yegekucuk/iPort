@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { FilterChip, SnapshotCounts } from "../types/port";
 import { formatRelativeAge } from "../utils/format";
 
@@ -16,6 +17,14 @@ export function StatusBar({
   error,
   onToggleSystem,
 }: StatusBarProps) {
+  const [, setTick] = useState(0);
+
+  // Keep relative timestamp fresh without re-rendering App/PortTable every second
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const showingSystem = activeChip === "system";
 
   return (
@@ -59,9 +68,10 @@ export function StatusBar({
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
-        <span className="hidden md:inline text-[var(--subtle-fg-color)]">
+        <span className="hidden lg:inline text-[var(--subtle-fg-color)]">
           <kbd className="font-mono-tabular">/</kbd> Search ·{" "}
           <kbd className="font-mono-tabular">↑↓</kbd> Select ·{" "}
+          <kbd className="font-mono-tabular">f</kbd> Favorite ·{" "}
           <kbd className="font-mono-tabular">o</kbd> Open ·{" "}
           <kbd className="font-mono-tabular">c</kbd> Copy ·{" "}
           <kbd className="font-mono-tabular">x</kbd> Stop

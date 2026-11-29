@@ -14,8 +14,8 @@ use crate::classifier::{classify_process, current_os, ClassificationInput};
 use crate::enrichers::docker::DockerSnapshot;
 use crate::enrichers::framework::FrameworkEnricher;
 use crate::models::{
-    AppCategory, DockerMeta, ManagedAction, PortEntry, PortSnapshot, Protocol, ServiceManager,
-    SnapshotCounts, SourceType,
+    compute_favorite_key, AppCategory, DockerMeta, ManagedAction, PortEntry, PortSnapshot,
+    Protocol, ServiceManager, SnapshotCounts, SourceType,
 };
 
 #[cfg(target_os = "linux")]
@@ -293,13 +293,26 @@ impl PortScanner {
                 available_actions.push(ManagedAction::ForceKill);
             }
 
+            let favorite_key = compute_favorite_key(
+                sock.protocol,
+                sock.port,
+                &process_name,
+                project_name.as_deref(),
+                docker_meta.as_ref(),
+            );
+            let bind_addresses = vec![sock.bind_address.clone()];
+            let pids = resolved_pid.into_iter().collect();
+
             entries.push(PortEntry {
                 id,
+                favorite_key,
                 port: sock.port,
                 protocol: sock.protocol,
                 bind_address: sock.bind_address,
+                bind_addresses,
                 state: sock.state,
                 pid: resolved_pid,
+                pids,
                 ppid,
                 process_name,
                 exe_path,
@@ -354,11 +367,15 @@ impl PortScanner {
             ));
         }
 
+        let mut entries = merge_dual_stack_entries(entries);
+
         entries.sort_by(|a, b| {
             a.port
                 .cmp(&b.port)
                 .then(a.protocol.cmp(&b.protocol))
                 .then(a.bind_address.cmp(&b.bind_address))
+                .then(a.pid.cmp(&b.pid))
+                .then(a.id.cmp(&b.id))
         });
 
         let counts = compute_counts(&entries);
@@ -384,13 +401,24 @@ fn build_synthetic_docker_entry(
     available_actions: Vec<ManagedAction>,
 ) -> PortEntry {
     let project_name = meta.compose_project.clone();
+    let favorite_key = compute_favorite_key(
+        protocol,
+        port,
+        &meta.container_name,
+        project_name.as_deref(),
+        Some(&meta),
+    );
+    let bind_addresses = vec![bind_address.clone()];
     PortEntry {
         id,
+        favorite_key,
         port,
         protocol,
         bind_address,
+        bind_addresses,
         state: "LISTEN".to_string(),
         pid: None,
+        pids: Vec::new(),
         ppid: None,
         process_name: meta.container_name.clone(),
         exe_path: None,
@@ -409,6 +437,224 @@ fn build_synthetic_docker_entry(
         docker: Some(meta),
         available_actions,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum MergeIdentity {
+    Docker(String),
+    Pid(u32),
+    Unresolved(String, String),
+}
+
+fn is_ipv6_address(addr: &str) -> bool {
+    addr.trim().contains(':')
+}
+
+fn is_wildcard_v4(addr: &str) -> bool {
+    matches!(addr.trim(), "0.0.0.0" | "*")
+}
+
+fn is_wildcard_v6(addr: &str) -> bool {
+    matches!(addr.trim(), "::" | "[::]")
+}
+
+fn is_loopback_v4(addr: &str) -> bool {
+    addr.trim() == "127.0.0.1"
+}
+
+fn is_loopback_v6(addr: &str) -> bool {
+    matches!(addr.trim(), "::1" | "[::1]")
+}
+
+fn merge_identity(entry: &PortEntry) -> MergeIdentity {
+    if let Some(docker) = &entry.docker {
+        let key = if !docker.container_id.trim().is_empty() {
+            docker.container_id.trim().to_ascii_lowercase()
+        } else {
+            docker.container_name.trim().to_ascii_lowercase()
+        };
+        return MergeIdentity::Docker(key);
+    }
+
+    if let Some(pid) = entry.pid {
+        return MergeIdentity::Pid(pid);
+    }
+
+    MergeIdentity::Unresolved(
+        entry.process_name.trim().to_ascii_lowercase(),
+        entry.command_line.trim().to_string(),
+    )
+}
+
+fn merge_secondary_into_primary(primary: &mut PortEntry, secondary: PortEntry) {
+    if primary.bind_addresses.is_empty() {
+        primary.bind_addresses.push(primary.bind_address.clone());
+    }
+
+    let secondary_binds = if secondary.bind_addresses.is_empty() {
+        vec![secondary.bind_address.clone()]
+    } else {
+        secondary.bind_addresses.clone()
+    };
+    for addr in secondary_binds {
+        if !primary.bind_addresses.iter().any(|existing| existing == &addr) {
+            primary.bind_addresses.push(addr);
+        }
+    }
+
+    let primary_had_pid = primary.pid.is_some();
+
+    if primary.pids.is_empty() {
+        if let Some(pid) = primary.pid {
+            primary.pids.push(pid);
+        }
+    }
+    let secondary_pids: Vec<u32> = if secondary.pids.is_empty() {
+        secondary.pid.into_iter().collect()
+    } else {
+        secondary.pids.clone()
+    };
+    let is_new_pid = secondary
+        .pid
+        .map(|pid| !primary.pids.contains(&pid))
+        .unwrap_or(false);
+    for pid in secondary_pids {
+        if !primary.pids.contains(&pid) {
+            primary.pids.push(pid);
+        }
+    }
+
+    if !primary_had_pid && secondary.pid.is_some() {
+        primary.pid = secondary.pid;
+        primary.ppid = secondary.ppid;
+        primary.process_name = secondary.process_name;
+        primary.exe_path = secondary.exe_path;
+        primary.command_line = secondary.command_line;
+        primary.cwd = secondary.cwd;
+        primary.cpu_percent = secondary.cpu_percent;
+        primary.memory_bytes = secondary.memory_bytes;
+        primary.uptime_secs = secondary.uptime_secs;
+        if primary.framework.is_none() {
+            primary.framework = secondary.framework;
+        }
+        if primary.runtime.is_none() {
+            primary.runtime = secondary.runtime;
+        }
+        if primary.project_name.is_none() {
+            primary.project_name = secondary.project_name;
+        }
+    } else if is_new_pid {
+        primary.cpu_percent += secondary.cpu_percent;
+        primary.memory_bytes = primary.memory_bytes.saturating_add(secondary.memory_bytes);
+        primary.uptime_secs = match (primary.uptime_secs, secondary.uptime_secs) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+    }
+
+    for action in secondary.available_actions {
+        if !primary.available_actions.contains(&action) {
+            primary.available_actions.push(action);
+        }
+    }
+
+    primary.is_core_os = primary.is_core_os && secondary.is_core_os;
+    primary.favorite_key = compute_favorite_key(
+        primary.protocol,
+        primary.port,
+        &primary.process_name,
+        primary.project_name.as_deref(),
+        primary.docker.as_ref(),
+    );
+}
+
+pub fn merge_dual_stack_entries(entries: Vec<PortEntry>) -> Vec<PortEntry> {
+    let mut grouped: HashMap<(u16, Protocol, MergeIdentity), Vec<PortEntry>> = HashMap::new();
+
+    for entry in entries {
+        let key = (entry.port, entry.protocol, merge_identity(&entry));
+        grouped.entry(key).or_default().push(entry);
+    }
+
+    let mut merged_all = Vec::new();
+
+    for (_, group) in grouped {
+        if group.len() <= 1 {
+            merged_all.extend(group);
+            continue;
+        }
+
+        let mut v4: Vec<PortEntry> = Vec::new();
+        let mut v6: Vec<PortEntry> = Vec::new();
+        for item in group {
+            if is_ipv6_address(&item.bind_address) {
+                v6.push(item);
+            } else {
+                v4.push(item);
+            }
+        }
+
+        v4.sort_by(|a, b| {
+            a.bind_address
+                .cmp(&b.bind_address)
+                .then(a.pid.cmp(&b.pid))
+                .then(a.id.cmp(&b.id))
+        });
+        v6.sort_by(|a, b| {
+            a.bind_address
+                .cmp(&b.bind_address)
+                .then(a.pid.cmp(&b.pid))
+                .then(a.id.cmp(&b.id))
+        });
+
+        if v4.is_empty() || v6.is_empty() {
+            merged_all.extend(v4);
+            merged_all.extend(v6);
+            continue;
+        }
+
+        let mut v6_used = vec![false; v6.len()];
+
+        // Pass 1: exact semantic dual-stack pairs (0.0.0.0 <-> :: and 127.0.0.1 <-> ::1)
+        for primary in &mut v4 {
+            let want_wildcard = is_wildcard_v4(&primary.bind_address);
+            let want_loopback = is_loopback_v4(&primary.bind_address);
+            if !want_wildcard && !want_loopback {
+                continue;
+            }
+
+            for (idx, candidate) in v6.iter().enumerate() {
+                if v6_used[idx] {
+                    continue;
+                }
+                let matched = (want_wildcard && is_wildcard_v6(&candidate.bind_address))
+                    || (want_loopback && is_loopback_v6(&candidate.bind_address));
+                if matched {
+                    merge_secondary_into_primary(primary, candidate.clone());
+                    v6_used[idx] = true;
+                }
+            }
+        }
+
+        // Pass 2: if there is a single IPv4 listener in this group, absorb any remaining IPv6 listeners
+        if v4.len() == 1 {
+            for (idx, candidate) in v6.iter().enumerate() {
+                if !v6_used[idx] {
+                    merge_secondary_into_primary(&mut v4[0], candidate.clone());
+                    v6_used[idx] = true;
+                }
+            }
+        }
+
+        merged_all.extend(v4);
+        for (idx, candidate) in v6.into_iter().enumerate() {
+            if !v6_used[idx] {
+                merged_all.push(candidate);
+            }
+        }
+    }
+
+    merged_all
 }
 
 fn current_process_uid() -> Option<u32> {
@@ -696,6 +942,171 @@ mod tests {
             ResolvedProc::Synthetic { name, .. } => assert_eq!(name, "sshd (socket)"),
             _ => panic!("expected sshd socket activation fallback"),
         }
+    }
+
+    #[test]
+    fn merges_ipv4_and_ipv6_for_same_pid_and_docker_proxies_without_merging_distinct_ipv4() {
+        let make_entry = |port: u16,
+                          protocol: Protocol,
+                          bind: &str,
+                          pid: Option<u32>,
+                          proc_name: &str,
+                          docker: Option<DockerMeta>|
+         -> PortEntry {
+            let pid_key = pid.map(|p| p.to_string()).unwrap_or_else(|| "unknown".to_string());
+            let proto_str = match protocol {
+                Protocol::Tcp => "tcp",
+                Protocol::Udp => "udp",
+            };
+            PortEntry {
+                id: format!("{proto_str}:{port}:{bind}:{pid_key}"),
+                favorite_key: compute_favorite_key(
+                    protocol,
+                    port,
+                    proc_name,
+                    None,
+                    docker.as_ref(),
+                ),
+                port,
+                protocol,
+                bind_address: bind.to_string(),
+                bind_addresses: vec![bind.to_string()],
+                state: "LISTEN".to_string(),
+                pid,
+                pids: pid.into_iter().collect(),
+                ppid: Some(1),
+                process_name: proc_name.to_string(),
+                exe_path: None,
+                command_line: proc_name.to_string(),
+                cwd: None,
+                project_name: None,
+                cpu_percent: 1.5,
+                memory_bytes: 1024,
+                uptime_secs: Some(60),
+                source_type: SourceType::Local,
+                category: AppCategory::Dev,
+                is_core_os: false,
+                framework: None,
+                runtime: None,
+                service_manager: ServiceManager::None,
+                docker,
+                available_actions: vec![ManagedAction::OpenBrowser, ManagedAction::Stop],
+            }
+        };
+
+        let docker_meta = DockerMeta {
+            container_id: "abcdef123456".to_string(),
+            container_name: "hermes-searxng".to_string(),
+            image: "searxng/searxng".to_string(),
+            status: Some("Up 2 hours".to_string()),
+            container_port: 8080,
+            compose_project: Some("hermes".to_string()),
+            compose_service: Some("searxng".to_string()),
+        };
+
+        let input = vec![
+            // Same PID listening on 127.0.0.1 and ::1
+            make_entry(3000, Protocol::Tcp, "127.0.0.1", Some(4120), "node", None),
+            make_entry(3000, Protocol::Tcp, "::1", Some(4120), "node", None),
+            // Docker container with two separate docker-proxy PIDs on 0.0.0.0 and ::
+            make_entry(
+                8888,
+                Protocol::Tcp,
+                "0.0.0.0",
+                Some(3042),
+                "docker-proxy",
+                Some(docker_meta.clone()),
+            ),
+            make_entry(
+                8888,
+                Protocol::Tcp,
+                "::",
+                Some(3049),
+                "docker-proxy",
+                Some(docker_meta),
+            ),
+            // Distinct IPv4 interfaces on same PID should NOT merge
+            make_entry(53, Protocol::Udp, "127.0.0.53", Some(865), "systemd-resolved", None),
+            make_entry(53, Protocol::Udp, "127.0.0.54", Some(865), "systemd-resolved", None),
+            // Unresolved/synthetic dual-stack listener
+            make_entry(22, Protocol::Tcp, "0.0.0.0", None, "sshd (socket)", None),
+            make_entry(22, Protocol::Tcp, "::", None, "sshd (socket)", None),
+        ];
+
+        let mut merged = merge_dual_stack_entries(input);
+        merged.sort_by(|a, b| a.port.cmp(&b.port).then(a.bind_address.cmp(&b.bind_address)));
+
+        assert_eq!(merged.len(), 5);
+
+        // sshd (socket) merged
+        assert_eq!(merged[0].port, 22);
+        assert_eq!(merged[0].bind_address, "0.0.0.0");
+        assert_eq!(merged[0].bind_addresses, vec!["0.0.0.0", "::"]);
+
+        // Two distinct IPv4 sockets stayed separate
+        assert_eq!(merged[1].port, 53);
+        assert_eq!(merged[1].bind_address, "127.0.0.53");
+        assert_eq!(merged[2].port, 53);
+        assert_eq!(merged[2].bind_address, "127.0.0.54");
+
+        // Node dual-stack merged without double-counting CPU/RAM
+        assert_eq!(merged[3].port, 3000);
+        assert_eq!(merged[3].bind_address, "127.0.0.1");
+        assert_eq!(merged[3].bind_addresses, vec!["127.0.0.1", "::1"]);
+        assert_eq!(merged[3].pids, vec![4120]);
+        assert_eq!(merged[3].memory_bytes, 1024);
+        assert!((merged[3].cpu_percent - 1.5).abs() < f32::EPSILON);
+
+        // Docker dual-stack merged both proxy PIDs
+        assert_eq!(merged[4].port, 8888);
+        assert_eq!(merged[4].bind_address, "0.0.0.0");
+        assert_eq!(merged[4].bind_addresses, vec!["0.0.0.0", "::"]);
+        assert_eq!(merged[4].pid, Some(3042));
+        assert_eq!(merged[4].pids, vec![3042, 3049]);
+        assert_eq!(merged[4].memory_bytes, 2048);
+
+        // Merging a 3rd socket whose PID matches an already-merged secondary PID must NOT double-count CPU/RAM
+        let multi_docker = DockerMeta {
+            container_id: "ffeeddccbbaa".to_string(),
+            container_name: "tri-stack".to_string(),
+            image: "nginx:latest".to_string(),
+            status: Some("Up 1 hour".to_string()),
+            container_port: 80,
+            compose_project: None,
+            compose_service: None,
+        };
+        let tri_input = vec![
+            make_entry(
+                9090,
+                Protocol::Tcp,
+                "0.0.0.0",
+                Some(5001),
+                "docker-proxy",
+                Some(multi_docker.clone()),
+            ),
+            make_entry(
+                9090,
+                Protocol::Tcp,
+                "::",
+                Some(5002),
+                "docker-proxy",
+                Some(multi_docker.clone()),
+            ),
+            make_entry(
+                9090,
+                Protocol::Tcp,
+                "::1",
+                Some(5002),
+                "docker-proxy",
+                Some(multi_docker),
+            ),
+        ];
+        let tri_merged = merge_dual_stack_entries(tri_input);
+        assert_eq!(tri_merged.len(), 1);
+        assert_eq!(tri_merged[0].pids, vec![5001, 5002]);
+        assert_eq!(tri_merged[0].bind_addresses, vec!["0.0.0.0", "::", "::1"]);
+        assert_eq!(tri_merged[0].memory_bytes, 2048);
+        assert!((tri_merged[0].cpu_percent - 3.0).abs() < f32::EPSILON);
     }
 
     #[cfg(target_os = "linux")]
