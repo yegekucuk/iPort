@@ -5,7 +5,6 @@ description = "Manage listening ports in one place"
 authors = ["yegekucuk"]
 license = "MIT"
 repository = "https://github.com/yegekucuk/iPort"
-homepage = "https://github.com/yegekucuk/iPort"
 readme = "../README.md"
 edition = "2021"
 default-run = "iport"

@@ -82,7 +82,7 @@ impl PopoverAnchor {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", test))]
     fn to_logical(self, scale_factor: f64) -> RectF {
         let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
             scale_factor
@@ -100,7 +100,7 @@ impl PopoverAnchor {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(not(target_os = "linux"), test))]
     fn to_physical(self, scale_factor: f64) -> RectF {
         let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
             scale_factor
@@ -773,42 +773,35 @@ mod tests {
 
     #[test]
     fn converts_tauri_rect_anchors_accurately() {
+        let expected_logical = RectF {
+            x: 100.0,
+            y: 20.0,
+            width: 24.0,
+            height: 24.0,
+        };
+        let expected_physical = RectF {
+            x: 200.0,
+            y: 40.0,
+            width: 48.0,
+            height: 48.0,
+        };
+
         let logical_rect = Rect {
             position: Position::Logical(LogicalPosition::new(100.0, 20.0)),
             size: Size::Logical(LogicalSize::new(24.0, 24.0)),
         };
-        assert_eq!(
-            PopoverAnchor::from_tauri_rect(logical_rect),
-            PopoverAnchor::Logical(RectF {
-                x: 100.0,
-                y: 20.0,
-                width: 24.0,
-                height: 24.0,
-            })
-        );
+        let logical_anchor = PopoverAnchor::from_tauri_rect(logical_rect);
+        assert_eq!(logical_anchor, PopoverAnchor::Logical(expected_logical));
+        assert_eq!(logical_anchor.to_logical(2.0), expected_logical);
+        assert_eq!(logical_anchor.to_physical(2.0), expected_physical);
 
         let physical_rect = Rect {
             position: Position::Physical(PhysicalPosition::new(200, 40)),
             size: Size::Physical(tauri::PhysicalSize::new(48, 48)),
         };
-        let anchor = PopoverAnchor::from_tauri_rect(physical_rect);
-        assert_eq!(
-            anchor,
-            PopoverAnchor::Physical(RectF {
-                x: 200.0,
-                y: 40.0,
-                width: 48.0,
-                height: 48.0,
-            })
-        );
-        assert_eq!(
-            anchor.to_logical(2.0),
-            RectF {
-                x: 100.0,
-                y: 20.0,
-                width: 24.0,
-                height: 24.0,
-            }
-        );
+        let physical_anchor = PopoverAnchor::from_tauri_rect(physical_rect);
+        assert_eq!(physical_anchor, PopoverAnchor::Physical(expected_physical));
+        assert_eq!(physical_anchor.to_logical(2.0), expected_logical);
+        assert_eq!(physical_anchor.to_physical(2.0), expected_physical);
     }
 }

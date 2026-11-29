@@ -205,11 +205,11 @@ mod tests {
     #[test]
     fn second_instance_is_rejected_while_primary_holds_lock() {
         let unique = format!(
-            "iport-test-single-{}-{}",
+            "iport-si-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
+                .map(|d| d.as_millis())
                 .unwrap_or(0)
         );
         let dir = std::env::temp_dir().join(unique);

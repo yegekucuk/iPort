@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use std::io::Write;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use std::process::{Command, Stdio};
@@ -8,6 +10,9 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::models::{ActionResult, SystemThemeInfo};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 enum SignalOutcome {
     Signaled(ActionResult),
@@ -214,6 +219,7 @@ fn send_termination_signal(pid: u32, force: bool) -> SignalOutcome {
         if force {
             cmd.arg("/F");
         }
+        cmd.creation_flags(CREATE_NO_WINDOW);
         match cmd.output() {
             Ok(output) if output.status.success() => SignalOutcome::Signaled(ActionResult {
                 ok: true,
@@ -332,12 +338,8 @@ fn pipe_to_clipboard_command(program: &str, args: &[&str], text: &str) -> Result
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
 
     let mut child = cmd
         .spawn()
