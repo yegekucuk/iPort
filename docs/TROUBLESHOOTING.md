@@ -6,7 +6,7 @@ Common installation and runtime issues and how to resolve them.
 
 ## Unsigned Application Warnings
 
-> Prebuilt binaries are not yet code-signed or notarized (planned for [Phase 6](ROADMAP.md)). Always verify downloads against the `SHA256SUMS.txt` attached to each GitHub Release.
+> Prebuilt binaries are not yet code-signed or notarized. Always verify downloads against the `SHA256SUMS.txt` attached to each GitHub Release.
 
 ### macOS — Gatekeeper ("cannot be opened" or "is damaged")
 
@@ -64,7 +64,7 @@ iPort connects to the local Docker Engine socket (`/var/run/docker.sock` or your
 Operating systems restrict non-privileged users from inspecting or terminating processes owned by `root`, `Administrator`, or other users:
 
 - On **Linux**, reading `/proc/<pid>/cmdline`, `/proc/<pid>/cwd`, and `/proc/<pid>/fd` for another user's process is restricted by the kernel.
-- Stopping or force-killing a root/Administrator-owned process will fail with a permission error. Native OS privilege escalation prompts (`pkexec` / macOS Authorization / Windows UAC) are planned for [Phase 5](ROADMAP.md).
+- Stopping or force-killing a root/Administrator-owned process will fail with a permission error. Native OS privilege escalation prompts (`pkexec` / macOS Authorization / Windows UAC) are planned for a future release.
 
 ---
 

@@ -1,6 +1,8 @@
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use std::io::Write;
 use std::path::Path;
-#[cfg(any(target_os = "linux", windows))]
-use std::process::Command;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use std::process::{Command, Stdio};
 
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
@@ -175,6 +177,159 @@ pub fn reveal_in_folder(app: &AppHandle, path: &str) -> ActionResult {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn pipe_to_clipboard_command(program: &str, args: &[&str], text: &str) -> Result<(), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|err| format!("{program}: {err}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|err| format!("{program} stdin: {err}"))?;
+    }
+
+    let status = child
+        .wait()
+        .map_err(|err| format!("{program} wait: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} exited with status {status}"))
+    }
+}
+
+pub fn copy_to_clipboard(text: &str) -> ActionResult {
+    #[cfg(target_os = "linux")]
+    {
+        let is_wayland = std::env::var("WAYLAND_DISPLAY")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+
+        let candidates: &[(&str, &[&str])] = if is_wayland {
+            &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ]
+        } else {
+            &[
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+                ("wl-copy", &[]),
+            ]
+        };
+
+        for (program, args) in candidates {
+            if pipe_to_clipboard_command(program, args, text).is_ok() {
+                return ActionResult {
+                    ok: true,
+                    message: format!("Copied {text}"),
+                    requires_elevation: false,
+                };
+            }
+        }
+
+        ActionResult {
+            ok: false,
+            message: "Could not copy URL: install wl-copy, xclip, or xsel.".to_string(),
+            requires_elevation: false,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        match pipe_to_clipboard_command("pbcopy", &[], text) {
+            Ok(()) => ActionResult {
+                ok: true,
+                message: format!("Copied {text}"),
+                requires_elevation: false,
+            },
+            Err(err) => ActionResult {
+                ok: false,
+                message: format!("Could not copy URL: {err}"),
+                requires_elevation: false,
+            },
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        match pipe_to_clipboard_command("clip", &[], text) {
+            Ok(()) => ActionResult {
+                ok: true,
+                message: format!("Copied {text}"),
+                requires_elevation: false,
+            },
+            Err(err) => ActionResult {
+                ok: false,
+                message: format!("Could not copy URL: {err}"),
+                requires_elevation: false,
+            },
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = text;
+        ActionResult {
+            ok: false,
+            message: "Clipboard copy is unsupported on this OS.".to_string(),
+            requires_elevation: false,
+        }
+    }
+}
+
+pub fn send_desktop_notification(title: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("notify-send")
+            .args(["--app-name=iPort", "--icon=iport", title, body])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("osascript")
+            .args([
+                "-e",
+                "on run {t, b}",
+                "-e",
+                "display notification b with title t",
+                "-e",
+                "end run",
+                "--",
+                title,
+                body,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (title, body);
+    }
+}
+
 pub fn read_system_theme() -> SystemThemeInfo {
     #[cfg(target_os = "linux")]
     {
@@ -209,8 +364,13 @@ pub fn read_system_theme() -> SystemThemeInfo {
 
 #[cfg(target_os = "linux")]
 fn read_gsettings(key: &str) -> Option<String> {
+    read_gsettings_key("org.gnome.desktop.interface", key)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn read_gsettings_key(schema: &str, key: &str) -> Option<String> {
     let output = Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", key])
+        .args(["get", schema, key])
         .output()
         .ok()?;
     if !output.status.success() {

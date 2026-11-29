@@ -2,7 +2,7 @@ use tauri::{AppHandle, State};
 
 use crate::actions;
 use crate::models::{ActionResult, PortSnapshot, SystemThemeInfo};
-use crate::monitor::{refresh_now, AppState};
+use crate::monitor::{refresh_and_sync, refresh_now, AppState};
 
 #[tauri::command]
 pub async fn get_port_snapshot(state: State<'_, AppState>) -> Result<PortSnapshot, String> {
@@ -14,8 +14,11 @@ pub async fn get_port_snapshot(state: State<'_, AppState>) -> Result<PortSnapsho
 }
 
 #[tauri::command]
-pub async fn refresh_ports(state: State<'_, AppState>) -> Result<PortSnapshot, String> {
-    Ok(refresh_now(&state).await)
+pub async fn refresh_ports(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<PortSnapshot, String> {
+    Ok(refresh_and_sync(&app, &state).await)
 }
 
 #[tauri::command]

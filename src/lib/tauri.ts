@@ -242,6 +242,11 @@ export async function fetchSystemTheme(): Promise<SystemThemeInfo> {
   return invoke<SystemThemeInfo>("get_system_theme");
 }
 
+export interface TrayFeedbackEvent {
+  kind: "info" | "success" | "warning" | "error";
+  message: string;
+}
+
 export async function subscribePortSnapshots(
   handler: (snapshot: PortSnapshot) => void,
 ): Promise<UnlistenFn> {
@@ -249,6 +254,17 @@ export async function subscribePortSnapshots(
     return () => {};
   }
   return listen<PortSnapshot>("ports:snapshot", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function subscribeTrayFeedback(
+  handler: (payload: TrayFeedbackEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<TrayFeedbackEvent>("tray:feedback", (event) => {
     handler(event.payload);
   });
 }

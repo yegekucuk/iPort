@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <!-- Geometric sans-serif "iP" monochrome symbolic tray icon (dark for light panels & macOS template) -->
+  <circle cx="15" cy="14.75" r="4.75" fill="#242424" />
+  <rect x="10.75" y="24.5" width="8.5" height="29.5" rx="1.4" fill="#242424" />
+  <path
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M 26 10 H 40.5 A 13.5 13.5 0 0 1 40.5 37 H 33 V 52.6 A 1.4 1.4 0 0 1 31.6 54 H 26 A 1.4 1.4 0 0 1 24.6 52.6 V 11.4 A 1.4 1.4 0 0 1 26 10 Z M 33 17.5 V 29.5 H 40 A 6 6 0 0 0 40 17.5 Z"
+    fill="#242424"
+  />
+</svg>

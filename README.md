@@ -56,7 +56,6 @@ Verify downloads using the `SHA256SUMS.txt` file attached to each release (`sha2
 - [Architecture](docs/ARCHITECTURE.md) — System design, tech stack, OS strategy, and repo layout
 - [Development & Releases](docs/DEVELOPMENT.md) — Prerequisites, local builds, tests, and release process
 - [Troubleshooting](docs/TROUBLESHOOTING.md) — Unsigned app warnings, Linux/AppImage tips, Docker & permissions
-- [Roadmap](docs/ROADMAP.md) — Current v0.1.0 status and planned phases
 - [Changelog](CHANGELOG.md) — Release history
 - [Security Policy](SECURITY.md) — Vulnerability reporting
 

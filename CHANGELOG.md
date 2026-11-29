@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
+### Added
+- Native system tray / menu bar shortcut with Ubuntu GNOME AppIndicator support, theme-adaptive `iP` monochrome icons, live listening port submenus (`Open in Browser`, `Copy URL`, `Reveal Folder`, `Stop Process`, `Force Kill`), hide-to-tray on window close, and single-instance window focus.
+
+### Removed
+- Removed `docs/ROADMAP.md` and roadmap references from documentation.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
@@ -18,5 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - System-adaptive Light/Dark themes with GNOME/Yaru accent color synchronization.
 - Cross-platform packaging and automated GitHub Releases for Linux (`.deb`, `.rpm`, `.AppImage`), macOS (`.dmg` Apple Silicon & Intel), and Windows (`.msi`, `-setup.exe`).
 
-[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/yegekucuk/iPort/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yegekucuk/iPort/releases/tag/v0.1.0

@@ -12,6 +12,7 @@ import {
   openInBrowser,
   revealInFolder,
   stopProcess,
+  subscribeTrayFeedback,
 } from "./lib/tauri";
 import { usePortStore } from "./store/usePortStore";
 import type { ActionResult, PortEntry } from "./types/port";
@@ -55,6 +56,30 @@ export function App() {
     const id = window.setInterval(() => setTick((t) => t + 1), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Surface tray action errors / elevation warnings as in-app toasts when window is visible
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    subscribeTrayFeedback((payload) => {
+      if (!active) return;
+      pushToast(payload.kind, payload.message);
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      if (unlisten) {
+        unlisten();
+      }
+    };
+  }, [pushToast]);
 
   const visibleEntries = useMemo(
     () => filterEntries(snapshot.entries, activeChip, searchQuery),
