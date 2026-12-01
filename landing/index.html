@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>iPort: Manage listening ports across Linux, macOS, and Windows</title>
+    <meta
+      name="description"
+      content="Free, MIT open-source desktop app built with Rust and Tauri v2 to inspect, filter, and control local dev servers, Docker containers, tunnels, and background apps."
+    />
+    <meta property="og:title" content="iPort: Manage listening ports in one place" />
+    <meta
+      property="og:description"
+      content="A lightweight, open-source desktop app for Linux, macOS, and Windows."
+    />
+    <meta property="og:image" content="assets/light-01-hero-editorial.png" />
+    <link rel="icon" type="image/png" href="assets/icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page-shell" id="top">
+      <header class="site-header">
+        <div class="container header-inner">
+          <a class="brand-link" href="#top">
+            <img class="brand-icon" src="assets/icon.png" alt="iPort logo" width="30" height="30" />
+            <span>iPort</span>
+            <span class="version-pill">v0.1.2</span>
+          </a>
+
+          <nav class="nav-links" aria-label="Primary">
+            <a class="nav-link" href="#showcase">Features</a>
+            <a class="nav-link" href="#taskbar">Taskbar</a>
+            <a class="nav-link" href="#demo">Demo</a>
+            <a class="nav-link" href="#install">Install</a>
+          </nav>
+
+          <div class="header-actions">
+            <a
+              class="btn-secondary btn-compact"
+              href="https://github.com/yegekucuk/iPort"
+              target="_blank"
+              rel="noreferrer"
+            >
+              GitHub
+            </a>
+            <a class="btn-primary btn-compact" href="#install">Download</a>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <!-- Hero -->
+        <section class="hero">
+          <div class="container">
+            <div class="hero-header">
+              <h1 class="hero-title">Manage listening ports in one place.</h1>
+              <p class="hero-subtitle">
+                A free, open-source desktop app for Linux, macOS, and Windows.
+              </p>
+              <div class="hero-actions">
+                <a class="btn-primary" href="#install">Download v0.1.2</a>
+                <a
+                  class="btn-secondary"
+                  href="https://github.com/yegekucuk/iPort"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View on GitHub
+                </a>
+              </div>
+            </div>
+
+            <div class="hero-stage">
+              <img
+                src="assets/light-01-hero-editorial.png"
+                alt="iPort desktop interface in light theme showing active listening ports, Docker Compose metadata, and the port inspector"
+                width="1270"
+                height="760"
+              />
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Visual Showcase -->
+        <section class="section" id="showcase">
+          <div class="container">
+            <div class="section-head">
+              <h2 class="section-title">Everything local. Zero OS noise.</h2>
+              <p class="section-lead">
+                Inspect dev servers, Docker Compose containers, tunnels, and local runtimes while
+                system daemons stay hidden until you ask for them.
+              </p>
+            </div>
+
+            <div class="showcase-tabs" role="tablist" aria-label="Product highlights">
+              <button
+                class="tab-btn"
+                type="button"
+                role="tab"
+                id="tab-bento"
+                aria-selected="true"
+                aria-controls="panel-bento"
+                data-tab-group="showcase"
+              >
+                Overview
+              </button>
+              <button
+                class="tab-btn"
+                type="button"
+                role="tab"
+                id="tab-before-after"
+                aria-selected="false"
+                aria-controls="panel-before-after"
+                data-tab-group="showcase"
+              >
+                Before and after
+              </button>
+              <button
+                class="tab-btn"
+                type="button"
+                role="tab"
+                id="tab-keyboard"
+                aria-selected="false"
+                aria-controls="panel-keyboard"
+                data-tab-group="showcase"
+              >
+                Keyboard speed
+              </button>
+              <button
+                class="tab-btn"
+                type="button"
+                role="tab"
+                id="tab-taskbar-view"
+                aria-selected="false"
+                aria-controls="panel-taskbar-view"
+                data-tab-group="showcase"
+              >
+                Taskbar popover
+              </button>
+            </div>
+
+            <div class="showcase-frame">
+              <div
+                class="showcase-panel"
+                role="tabpanel"
+                id="panel-bento"
+                aria-labelledby="tab-bento"
+              >
+                <img
+                  src="assets/light-03-bento-features.png"
+                  alt="Six-card overview of iPort features including 2-second scanning, OS daemon filtering, Docker correlation, tray favorites, IPv6 deduplication, and Rust Tauri v2"
+                  width="1270"
+                  height="760"
+                  loading="lazy"
+                />
+                <p class="showcase-caption">
+                  Live 2-second TCP and UDP snapshots, automatic OS noise filtering, Docker
+                  container correlation, and IPv4/IPv6 dual-stack deduplication.
+                </p>
+              </div>
+
+              <div
+                class="showcase-panel"
+                role="tabpanel"
+                id="panel-before-after"
+                aria-labelledby="tab-before-after"
+                hidden
+              >
+                <img
+                  src="assets/light-04-before-after.png"
+                  alt="Comparison between EADDRINUSE terminal commands and iPort one-click port inspection"
+                  width="1270"
+                  height="760"
+                  loading="lazy"
+                />
+                <p class="showcase-caption">
+                  Skip platform-specific lsof, ss, and blind kill -9 lookups whenever EADDRINUSE
+                  blocks your dev server.
+                </p>
+              </div>
+
+              <div
+                class="showcase-panel"
+                role="tabpanel"
+                id="panel-keyboard"
+                aria-labelledby="tab-keyboard"
+                hidden
+              >
+                <img
+                  src="assets/light-05-keyboard-speed.png"
+                  alt="Keyboard shortcuts for searching, navigating, pinning favorites, opening in browser, copying URLs, and stopping processes"
+                  width="1270"
+                  height="760"
+                  loading="lazy"
+                />
+                <p class="showcase-caption">
+                  Search with /, navigate with j and k, star favorites with f, open in browser with
+                  o, copy URLs with c, or stop gracefully with x.
+                </p>
+              </div>
+
+              <div
+                class="showcase-panel"
+                role="tabpanel"
+                id="panel-taskbar-view"
+                aria-labelledby="tab-taskbar-view"
+                hidden
+              >
+                <img
+                  src="assets/light-02-taskbar-spotlight.png"
+                  alt="iPort taskbar tray popover with pinned favorites and inline port actions"
+                  width="1270"
+                  height="760"
+                  loading="lazy"
+                />
+                <p class="showcase-caption">
+                  Keep your everyday ports pinned at the top of the taskbar popover for one-click
+                  access across restarts.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Taskbar Extension Split -->
+        <section class="section" id="taskbar">
+          <div class="container split-grid">
+            <div class="split-copy">
+              <h2 class="section-title">Pinned right to your taskbar.</h2>
+              <p class="section-lead">
+                Keep iPort tucked in your system tray or menu bar and control active ports without
+                switching windows.
+              </p>
+              <ul class="feature-list">
+                <li class="feature-item">
+                  <strong>Stays open while you act</strong>
+                  <span>Refresh, copy URLs, star favorites, reveal folders, or stop processes without dismissing the menu.</span>
+                </li>
+                <li class="feature-item">
+                  <strong>Persistent favorites</strong>
+                  <span>Pinned entries stay synced at the top of both the main table and tray popover across restarts.</span>
+                </li>
+                <li class="feature-item">
+                  <strong>Native on every desktop</strong>
+                  <span>Custom tray popover on Linux X11 with Wayland AppIndicator fallback, plus macOS and Windows.</span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="media-frame">
+              <img
+                src="assets/light-02-taskbar-spotlight.png"
+                alt="iPort system tray icon and expanded taskbar popover in light mode"
+                width="1270"
+                height="760"
+                loading="lazy"
+              />
+            </div>
+          </div>
+        </section>
+
+        <!-- Video Walkthrough -->
+        <section class="section" id="demo">
+          <div class="container">
+            <div class="section-head">
+              <h2 class="section-title">Watch the 39-second walkthrough.</h2>
+              <p class="section-lead">
+                From EADDRINUSE to your taskbar popover, Docker Compose filtering, and two-step safe
+                kills.
+              </p>
+            </div>
+
+            <div class="video-frame">
+              <video
+                class="video-player"
+                controls
+                playsinline
+                preload="metadata"
+                poster="assets/light-01-hero-editorial.png"
+              >
+                <source src="assets/iport-launch-demo-light.mp4" type="video/mp4" />
+                Your browser does not support embedded MP4 playback.
+              </video>
+            </div>
+          </div>
+        </section>
+
+        <!-- Cross-Platform Native Architecture -->
+        <section class="section" id="architecture">
+          <div class="container split-grid split-grid-reverse">
+            <div class="media-frame">
+              <img
+                src="assets/05-cross-platform-native.png"
+                alt="iPort running in both dark and light themes with installers for Linux, macOS, and Windows"
+                width="1270"
+                height="760"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="split-copy">
+              <h2 class="section-title">Native speed. Open source.</h2>
+              <p class="section-lead">
+                Built with Rust, Tauri v2, and React so it stays fast and light across Linux, macOS,
+                and Windows.
+              </p>
+              <ul class="feature-list">
+                <li class="feature-item">
+                  <strong>No Electron bloat</strong>
+                  <span>Uses native OS webviews and a Rust backend for low memory and instant startup.</span>
+                </li>
+                <li class="feature-item">
+                  <strong>Two-step safe kills</strong>
+                  <span>Sends graceful SIGTERM first and requires a second confirmation click for SIGKILL.</span>
+                </li>
+                <li class="feature-item">
+                  <strong>MIT licensed repository</strong>
+                  <span>No accounts, no subscriptions, no telemetry. Inspect or build the full source on GitHub.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Install Section -->
+        <section class="section" id="install">
+          <div class="container">
+            <div class="section-head">
+              <h2 class="section-title">Install on your platform.</h2>
+              <p class="section-lead">
+                Download prebuilt packages from GitHub Releases or compile locally from source.
+              </p>
+            </div>
+
+            <div class="install-box">
+              <div class="install-tabs" role="tablist" aria-label="Install options">
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-deb"
+                  aria-selected="true"
+                  aria-controls="panel-os-deb"
+                  data-tab-group="install"
+                >
+                  Debian / Ubuntu
+                </button>
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-rpm"
+                  aria-selected="false"
+                  aria-controls="panel-os-rpm"
+                  data-tab-group="install"
+                >
+                  Fedora / RHEL
+                </button>
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-appimage"
+                  aria-selected="false"
+                  aria-controls="panel-os-appimage"
+                  data-tab-group="install"
+                >
+                  Linux AppImage
+                </button>
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-macos"
+                  aria-selected="false"
+                  aria-controls="panel-os-macos"
+                  data-tab-group="install"
+                >
+                  macOS
+                </button>
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-windows"
+                  aria-selected="false"
+                  aria-controls="panel-os-windows"
+                  data-tab-group="install"
+                >
+                  Windows
+                </button>
+                <button
+                  class="tab-btn"
+                  type="button"
+                  role="tab"
+                  id="os-source"
+                  aria-selected="false"
+                  aria-controls="panel-os-source"
+                  data-tab-group="install"
+                >
+                  From source
+                </button>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-deb" aria-labelledby="os-deb">
+                <div class="install-command-row">
+                  <pre class="install-code">sudo apt install ./iPort_0.1.2_amd64.deb</pre>
+                  <button class="copy-btn" type="button" data-copy="sudo apt install ./iPort_0.1.2_amd64.deb">Copy</button>
+                </div>
+                <p class="install-note">
+                  Download the <code>.deb</code> package from GitHub Releases and verify with <code>sha256sum -c SHA256SUMS.txt</code>.
+                </p>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-rpm" aria-labelledby="os-rpm" hidden>
+                <div class="install-command-row">
+                  <pre class="install-code">sudo dnf install ./iPort-0.1.2-1.x86_64.rpm</pre>
+                  <button class="copy-btn" type="button" data-copy="sudo dnf install ./iPort-0.1.2-1.x86_64.rpm">Copy</button>
+                </div>
+                <p class="install-note">
+                  Download the <code>.rpm</code> package from GitHub Releases for Fedora or RHEL-based distributions.
+                </p>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-appimage" aria-labelledby="os-appimage" hidden>
+                <div class="install-command-row">
+                  <pre class="install-code">chmod +x iPort_0.1.2_amd64.AppImage &amp;&amp; ./iPort_0.1.2_amd64.AppImage</pre>
+                  <button class="copy-btn" type="button" data-copy="chmod +x iPort_0.1.2_amd64.AppImage && ./iPort_0.1.2_amd64.AppImage">Copy</button>
+                </div>
+                <p class="install-note">
+                  Universal Linux binary that runs directly without package manager installation.
+                </p>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-macos" aria-labelledby="os-macos" hidden>
+                <div class="install-command-row">
+                  <pre class="install-code">Open iPort_0.1.2_aarch64.dmg (or x64) and drag iPort to Applications</pre>
+                  <button class="copy-btn" type="button" data-copy="https://github.com/yegekucuk/iPort/releases">Copy link</button>
+                </div>
+                <p class="install-note">
+                  Available for Apple Silicon (<code>aarch64</code>) and Intel (<code>x64</code>). See Troubleshooting in the repo for unsigned Gatekeeper steps.
+                </p>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-windows" aria-labelledby="os-windows" hidden>
+                <div class="install-command-row">
+                  <pre class="install-code">Run iPort_0.1.2_x64-setup.exe or iPort_0.1.2_x64_en-US.msi</pre>
+                  <button class="copy-btn" type="button" data-copy="https://github.com/yegekucuk/iPort/releases">Copy link</button>
+                </div>
+                <p class="install-note">
+                  Includes both NSIS (<code>-setup.exe</code>) and Windows Installer (<code>.msi</code>) bundles on GitHub Releases.
+                </p>
+              </div>
+
+              <div class="install-panel" role="tabpanel" id="panel-os-source" aria-labelledby="os-source" hidden>
+                <div class="install-command-row">
+                  <pre class="install-code">git clone https://github.com/yegekucuk/iPort.git &amp;&amp; cd iPort &amp;&amp; npm install &amp;&amp; npm run tauri:build</pre>
+                  <button class="copy-btn" type="button" data-copy="git clone https://github.com/yegekucuk/iPort.git && cd iPort && npm install && npm run tauri:build">Copy</button>
+                </div>
+                <p class="install-note">
+                  Requires Node.js, Rust, and Tauri v2 system prerequisites documented in <code>docs/DEVELOPMENT.md</code>.
+                </p>
+              </div>
+
+              <div class="install-footer">
+                <span class="install-meta">MIT License, SHA256-verified release artifacts</span>
+                <div class="header-actions">
+                  <a
+                    class="btn-primary"
+                    href="https://github.com/yegekucuk/iPort/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open GitHub Releases
+                  </a>
+                  <a
+                    class="btn-secondary"
+                    href="https://github.com/yegekucuk/iPort"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Browse Source
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="container footer-inner">
+          <div class="footer-brand">
+            <img class="brand-icon" src="assets/icon.png" alt="iPort logo" width="28" height="28" />
+            <span class="footer-license">iPort, open-source under the MIT License</span>
+          </div>
+
+          <div class="footer-links">
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort" target="_blank" rel="noreferrer">GitHub</a>
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort/releases" target="_blank" rel="noreferrer">Releases</a>
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort/blob/main/docs/USAGE.md" target="_blank" rel="noreferrer">Usage Guide</a>
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">Architecture</a>
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a>
+            <a class="footer-link" href="https://github.com/yegekucuk/iPort/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script src="main.js" defer></script>
+  </body>
+</html>
