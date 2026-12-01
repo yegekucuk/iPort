@@ -10,6 +10,8 @@ use std::os::fd::AsRawFd;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 #[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::Mutex;
 #[cfg(unix)]
 use std::time::Duration;
@@ -28,6 +30,8 @@ pub struct SingleInstanceGuard {
     socket_path: PathBuf,
     #[cfg(unix)]
     listener: Mutex<Option<UnixListener>>,
+    #[cfg(unix)]
+    cleaned_up: AtomicBool,
 }
 
 impl SingleInstanceGuard {
@@ -66,7 +70,21 @@ impl SingleInstanceGuard {
     pub fn cleanup(&self) {
         #[cfg(unix)]
         {
+            if self.cleaned_up.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            if let Ok(mut guard) = self.listener.lock() {
+                guard.take();
+            }
             let _ = fs::remove_file(&self.socket_path);
+            if let Some(file) = self._lock_file.as_ref() {
+                // Explicitly unlock before closing so a concurrent child process briefly
+                // inheriting the open file description during fork/posix_spawn (e.g. on macOS)
+                // cannot keep the flock alive after this guard is dropped.
+                unsafe {
+                    libc::flock(file.as_raw_fd(), libc::LOCK_UN);
+                }
+            }
         }
     }
 }
@@ -133,6 +151,7 @@ pub(crate) fn acquire_single_instance_in(dir: &Path) -> SingleInstance {
                     _lock_file: None,
                     socket_path,
                     listener: Mutex::new(None),
+                    cleaned_up: AtomicBool::new(false),
                 });
             }
         };
@@ -153,6 +172,7 @@ pub(crate) fn acquire_single_instance_in(dir: &Path) -> SingleInstance {
             _lock_file: Some(file),
             socket_path,
             listener: Mutex::new(listener),
+            cleaned_up: AtomicBool::new(false),
         })
     }
 
@@ -201,18 +221,17 @@ fn notify_existing_instance(socket_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+
+    fn unique_test_dir() -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        let seq = COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
+        std::env::temp_dir().join(format!("iport-si-{}-{seq}", std::process::id()))
+    }
 
     #[test]
     fn second_instance_is_rejected_while_primary_holds_lock() {
-        let unique = format!(
-            "iport-si-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        );
-        let dir = std::env::temp_dir().join(unique);
+        let dir = unique_test_dir();
 
         let first = acquire_single_instance_in(&dir);
         assert!(matches!(first, SingleInstance::Primary(_)));
@@ -226,6 +245,31 @@ mod tests {
         assert!(matches!(third, SingleInstance::Primary(_)));
 
         drop(third);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explicit_cleanup_releases_lock_and_is_idempotent_across_drop() {
+        let dir = unique_test_dir();
+
+        let first = acquire_single_instance_in(&dir);
+        let SingleInstance::Primary(first_guard) = first else {
+            panic!("expected primary instance");
+        };
+
+        // Calling cleanup() early must release the flock immediately even while first_guard
+        // still owns the open lock file descriptor.
+        first_guard.cleanup();
+
+        let second = acquire_single_instance_in(&dir);
+        assert!(matches!(second, SingleInstance::Primary(_)));
+
+        // Dropping the already-cleaned-up guard must be a no-op and leave second's socket intact.
+        drop(first_guard);
+        assert!(dir.join("iport.sock").exists());
+
+        drop(second);
         let _ = fs::remove_dir_all(&dir);
     }
 }
