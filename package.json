@@ -4,7 +4,7 @@
   "description": "Manage listening ports in one place",
   "license": "MIT",
   "author": "yegekucuk",
-  "homepage": "https://github.com/yegekucuk/iPort#readme",
+  "homepage": "https://iport.yegekucuk.me",
   "repository": {
     "type": "git",
     "url": "https://github.com/yegekucuk/iPort.git"
