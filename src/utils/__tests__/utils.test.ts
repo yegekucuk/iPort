@@ -199,6 +199,53 @@ describe("filterEntries", () => {
     const pinned = partitionByFavorites(ordered, (e) => favs.has(e.favoriteKey));
     expect(pinned.map((e) => e.id)).toEqual(["b", "c", "a", "d"]);
   });
+
+  it("filters to favorited entries (including core OS) on 'favorites' chip and respects search query", () => {
+    const devFav = makeEntry({
+      id: "dev-3000",
+      favoriteKey: "tcp:3000:project:web-admin",
+      port: 3000,
+      category: "dev",
+      isCoreOs: false,
+    });
+    const thirdPartyFav = makeEntry({
+      id: "3p-11434",
+      favoriteKey: "tcp:11434:proc:ollama",
+      port: 11434,
+      processName: "ollama",
+      framework: null,
+      runtime: null,
+      projectName: null,
+      sourceType: "third_party",
+      category: "third_party",
+      isCoreOs: false,
+    });
+    const osFav = makeEntry({
+      id: "os-53",
+      favoriteKey: "udp:53:proc:systemd-resolved",
+      port: 53,
+      protocol: "udp",
+      processName: "systemd-resolved",
+      framework: null,
+      runtime: null,
+      projectName: null,
+      sourceType: "system",
+      category: "system",
+      isCoreOs: true,
+    });
+    const list = [devFav, thirdPartyFav, osFav];
+    const favorites = new Set([devFav.favoriteKey, osFav.favoriteKey]);
+
+    expect(filterEntries(list, "favorites", "", favorites).map((e) => e.id)).toEqual([
+      "dev-3000",
+      "os-53",
+    ]);
+    expect(filterEntries(list, "favorites", "resolved", favorites).map((e) => e.id)).toEqual([
+      "os-53",
+    ]);
+    expect(filterEntries(list, "favorites", "").map((e) => e.id)).toEqual([]);
+    expect(filterEntries(list, "favorites", "", new Set()).map((e) => e.id)).toEqual([]);
+  });
 });
 
 describe("tray utilities", () => {

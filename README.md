@@ -39,9 +39,9 @@ Download the latest installer for your platform from [GitHub Releases](https://g
 
 | Platform | Package | Install / Run |
 | :--- | :--- | :--- |
-| **Debian / Ubuntu** | `.deb` | `sudo apt install ./iPort_<version>_amd64.deb` |
-| **Fedora / RHEL** | `.rpm` | `sudo dnf install ./iPort-<version>-1.x86_64.rpm` |
-| **Linux (Universal)** | `.AppImage` | `chmod +x iPort_<version>_amd64.AppImage && ./iPort_<version>_amd64.AppImage` |
+| **Debian / Ubuntu** | `.deb` | `sudo apt install ./iport_<version>_amd64.deb` |
+| **Fedora / RHEL** | `.rpm` | `sudo dnf install ./iport-<version>-1.x86_64.rpm` |
+| **Linux (Universal)** | `.AppImage` | `chmod +x iport_<version>_amd64.AppImage && ./iport_<version>_amd64.AppImage` |
 | **macOS** | `.dmg` | Open `.dmg` (`aarch64` Apple Silicon or `x64` Intel) and drag **iPort** to Applications |
 | **Windows** | `.msi` / `-setup.exe` | Run the MSI or NSIS (`-setup.exe`) installer |
 

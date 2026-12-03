@@ -1,6 +1,6 @@
 [package]
 name = "iport"
-version = "0.1.2"
+version = "0.2.0"
 description = "Manage listening ports in one place"
 authors = ["yegekucuk"]
 license = "MIT"

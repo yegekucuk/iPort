@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { StatusBar } from "./components/StatusBar";
+import { Sidebar } from "./components/Sidebar";
 import { ToastStack } from "./components/ToastStack";
 import { TopBar } from "./components/TopBar";
 import { PortInspector } from "./components/table/PortInspector";
@@ -39,7 +39,7 @@ export function App() {
     selectedId,
     setSelectedId,
     theme,
-    cycleTheme,
+    setTheme,
     pendingKillId,
     armPendingKill,
     busyPids,
@@ -80,8 +80,17 @@ export function App() {
   }, [pushToast]);
 
   const visibleEntries = useMemo(
-    () => filterEntries(snapshot.entries, activeChip, searchQuery),
-    [snapshot.entries, activeChip, searchQuery],
+    () => filterEntries(snapshot.entries, activeChip, searchQuery, favorites),
+    [snapshot.entries, activeChip, searchQuery, favorites],
+  );
+
+  const favoritesCount = useMemo(
+    () =>
+      snapshot.entries.reduce(
+        (acc, entry) => (favorites.has(entry.favoriteKey) ? acc + 1 : acc),
+        0,
+      ),
+    [snapshot.entries, favorites],
   );
 
   const selectedEntry = useMemo(
@@ -178,7 +187,8 @@ export function App() {
       if (pids.length === 0 || hasBusyPid(pids)) return;
       if (pendingKillId !== entry.id) {
         armPendingKill(entry.id);
-        const pidLabel = pids.length > 1 ? `PIDs ${pids.join(", ")}` : `PID ${pids[0]}`;
+        const pidLabel =
+          pids.length > 1 ? `PIDs ${pids.join(", ")}` : `PID ${pids[0]}`;
         pushToast("warning", `Click Kill again to send SIGKILL to ${pidLabel}`);
         return;
       }
@@ -195,7 +205,14 @@ export function App() {
         markPidsBusy(pids, false);
       }
     },
-    [armPendingKill, handleActionResult, hasBusyPid, markPidsBusy, pendingKillId, pushToast],
+    [
+      armPendingKill,
+      handleActionResult,
+      hasBusyPid,
+      markPidsBusy,
+      pendingKillId,
+      pushToast,
+    ],
   );
 
   const handleClearFilters = useCallback(() => {
@@ -215,10 +232,6 @@ export function App() {
     setSelectedId(null);
   }, [setSelectedId]);
 
-  const handleToggleSystem = useCallback(() => {
-    setActiveChip((prev) => (prev === "system" ? "all" : "system"));
-  }, [setActiveChip]);
-
   useKeyboardNav({
     entries: visibleEntries,
     orderedEntriesRef,
@@ -235,43 +248,54 @@ export function App() {
   });
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--window-bg-color)] text-[var(--window-fg-color)]">
-      <TopBar
-        searchInputRef={searchInputRef}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+    <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--fg-primary)]">
+      <Sidebar
         activeChip={activeChip}
         onChipChange={setActiveChip}
         counts={snapshot.counts}
+        favoritesCount={favoritesCount}
+        timestampMs={snapshot.timestampMs}
+        error={error}
         theme={theme}
-        onCycleTheme={cycleTheme}
-        isRefreshing={isRefreshing}
-        onRefresh={handleRefresh}
+        onSetTheme={setTheme}
         previewMode={previewMode}
       />
 
-      <div className="relative flex-1 min-h-0 flex flex-col">
-        <PortTable
-          entries={visibleEntries}
-          orderedEntriesRef={orderedEntriesRef}
-          isLoading={isLoading}
-          selectedId={selectedId}
-          activeChip={activeChip}
+      <main className="flex-1 min-w-0 flex flex-col">
+        <TopBar
+          searchInputRef={searchInputRef}
           searchQuery={searchQuery}
-          onSelect={setSelectedId}
-          onClearFilters={handleClearFilters}
-          pendingKillId={pendingKillId}
-          busyPids={busyPids}
-          favorites={favorites}
-          onToggleFavorite={handleToggleFavorite}
-          onOpenBrowser={handleOpenBrowser}
-          onCopyUrl={handleCopyUrl}
-          onStopProcess={handleStopProcess}
-          onForceKillClick={handleForceKillClick}
+          onSearchChange={setSearchQuery}
+          activeChip={activeChip}
+          visibleCount={visibleEntries.length}
+          isRefreshing={isRefreshing}
+          onRefresh={handleRefresh}
         />
 
-        <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      </div>
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          <PortTable
+            entries={visibleEntries}
+            orderedEntriesRef={orderedEntriesRef}
+            isLoading={isLoading}
+            selectedId={selectedId}
+            inspectorOpen={Boolean(selectedEntry)}
+            activeChip={activeChip}
+            searchQuery={searchQuery}
+            onSelect={setSelectedId}
+            onClearFilters={handleClearFilters}
+            pendingKillId={pendingKillId}
+            busyPids={busyPids}
+            favorites={favorites}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenBrowser={handleOpenBrowser}
+            onCopyUrl={handleCopyUrl}
+            onStopProcess={handleStopProcess}
+            onForceKillClick={handleForceKillClick}
+          />
+
+          <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        </div>
+      </main>
 
       {selectedEntry && (
         <PortInspector
@@ -288,14 +312,6 @@ export function App() {
           onForceKillClick={handleForceKillClick}
         />
       )}
-
-      <StatusBar
-        counts={snapshot.counts}
-        activeChip={activeChip}
-        timestampMs={snapshot.timestampMs}
-        error={error}
-        onToggleSystem={handleToggleSystem}
-      />
     </div>
   );
 }

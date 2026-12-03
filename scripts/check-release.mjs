@@ -78,6 +78,12 @@ if (!tauriConf.identifier || tauriConf.identifier.includes("tauri.dev")) {
   fail(`Invalid Tauri bundle identifier: ${String(tauriConf.identifier)}`);
 }
 
+if (tauriConf.productName !== "iport") {
+  fail(
+    `productName in src-tauri/tauri.conf.json must be "iport" (got ${JSON.stringify(tauriConf.productName)}) to avoid kebab-cased "i-port" package names`,
+  );
+}
+
 if (!tauriConf.app?.security?.csp) {
   fail("app.security.csp must be set in src-tauri/tauri.conf.json for release builds");
 }

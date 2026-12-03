@@ -95,12 +95,9 @@ export function usePortStore() {
       .then((info) => {
         if (!active) return;
         setSystemTheme(info);
-        const root = document.documentElement;
-        root.style.setProperty("--gnome-accent-light", info.accentHex);
-        root.style.setProperty("--gnome-accent-dark", info.accentDarkHex);
       })
       .catch(() => {
-        // Keep CSS fallback accents
+        // Fallback to CSS prefers-color-scheme media query
       });
     return () => {
       active = false;

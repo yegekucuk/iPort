@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Added
+- 3-pane desktop workbench (`Sidebar`, single-row `TopBar` with `?` keyboard shortcuts popover, and slide-in `PortInspector`).
+- Dedicated **Favorites** sidebar view with `filterEntries` favorites filtering support.
+- Offline bundled `Inter` and `JetBrains Mono` fonts (`@fontsource/inter`, `@fontsource/jetbrains-mono`).
+- Signature iPort **Obsidian Dark** and **Crisp Porcelain Light** color palette.
+- Quick-action Tray Popover redesign with hover-revealed Open/Copy buttons and a compact horizontal action strip (`Folder`, `Favorite`, `Stop`, `Force Kill`).
+
+### Changed
+- Replaced GNOME runtime accent color overrides and the bottom `StatusBar` with a sidebar live-status footer and 3-way theme switcher (`System` / `Light` / `Dark`).
+- Removed table badge/pill clutter in favor of plain muted protocol text, inline stack context, 6px semantic category dots, hover-revealed quick actions, and responsive column hiding when `PortInspector` is open.
+- Renamed built installer packages from `i-port` to `iport` across Linux (`.deb`, `.rpm`, `.AppImage`), macOS (`.dmg`), and Windows (`.msi`, `-setup.exe`), with `.deb` `replaces`/`conflicts` and `.rpm` `obsoletes` for clean upgrades from `i-port` while preserving the `iPort` display name in the window title, Linux desktop entry, and macOS bundle.
+
 ## [0.1.2] - 2026-11-29
 
 ### Added
@@ -36,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - System-adaptive Light/Dark themes with GNOME/Yaru accent color synchronization.
 - Cross-platform packaging and automated GitHub Releases for Linux (`.deb`, `.rpm`, `.AppImage`), macOS (`.dmg` Apple Silicon & Intel), and Windows (`.msi`, `-setup.exe`).
 
-[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/yegekucuk/iPort/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yegekucuk/iPort/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/yegekucuk/iPort/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/yegekucuk/iPort/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yegekucuk/iPort/releases/tag/v0.1.0

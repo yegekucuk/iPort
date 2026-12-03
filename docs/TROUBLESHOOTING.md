@@ -39,7 +39,7 @@ Ubuntu 22.04+ and some newer distributions do not ship FUSE 2 by default. You ha
   ```
 - **Or run without FUSE:**
   ```bash
-  ./iPort_<version>_amd64.AppImage --appimage-extract-and-run
+  ./iport_<version>_amd64.AppImage --appimage-extract-and-run
   ```
 
 Alternatively, prefer the native `.deb` or `.rpm` package for your distribution.

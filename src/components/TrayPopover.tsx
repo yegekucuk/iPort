@@ -23,6 +23,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import appIcon from "../assets/icon.png";
 import { usePortStream } from "../hooks/usePortStream";
 import {
   copyTextNative,
@@ -46,7 +47,6 @@ import {
 import type { ActionResult, PortEntry, SystemThemeInfo, ThemeMode } from "../types/port";
 import { buildPortUrl, entryPids } from "../utils/format";
 import {
-  formatTrayHeader,
   formatTrayRowLabel,
   MAX_TRAY_ENTRIES,
   selectTrayEntries,
@@ -78,10 +78,6 @@ function loadSavedTheme(): ThemeMode {
 
 function applyThemeToDocument(theme: ThemeMode, systemTheme: SystemThemeInfo | null): void {
   const root = document.documentElement;
-  if (systemTheme) {
-    root.style.setProperty("--gnome-accent-light", systemTheme.accentHex);
-    root.style.setProperty("--gnome-accent-dark", systemTheme.accentDarkHex);
-  }
   if (theme === "dark" || theme === "light") {
     root.dataset.theme = theme;
   } else if (
@@ -94,6 +90,47 @@ function applyThemeToDocument(theme: ThemeMode, systemTheme: SystemThemeInfo | n
   } else {
     delete root.dataset.theme;
   }
+}
+
+function getTrayRowText(entry: PortEntry): { primary: string; subtitle: string | null } {
+  const trim = (value: string | null | undefined): string | null => {
+    if (!value) return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  };
+
+  if (entry.docker) {
+    const container = trim(entry.docker.containerName);
+    return {
+      primary: container ?? (trim(entry.processName) || "unknown"),
+      subtitle: trim(entry.docker.composeProject) ?? "Docker",
+    };
+  }
+
+  const framework = trim(entry.framework);
+  if (framework) {
+    const project = trim(entry.projectName);
+    return {
+      primary: framework,
+      subtitle:
+        project && project.toLowerCase() !== framework.toLowerCase()
+          ? project
+          : null,
+    };
+  }
+
+  const processName = trim(entry.processName) || "unknown";
+  if (entry.category === "docker") {
+    return { primary: processName, subtitle: "Docker" };
+  }
+  const project = trim(entry.projectName);
+  return {
+    primary: processName,
+    subtitle:
+      project && project.toLowerCase() !== processName.toLowerCase()
+        ? project
+        : null,
+  };
 }
 
 export function TrayPopover() {
@@ -220,7 +257,7 @@ export function TrayPopover() {
     };
   }, [previewMode, refreshThemeFromHost]);
 
-  // Apply resolved theme and GNOME accents to documentElement before paint
+  // Apply resolved light/dark theme to documentElement before paint
   useLayoutEffect(() => {
     applyThemeToDocument(theme, systemTheme);
   }, [theme, systemTheme]);
@@ -348,8 +385,6 @@ export function TrayPopover() {
     () => selectTrayEntries(snapshot.entries, favorites),
     [snapshot.entries, favorites],
   );
-
-  const headerText = formatTrayHeader(totalVisible);
 
   const markPidsBusy = useCallback((pids: number[], busy: boolean) => {
     const next = new Set(busyPidsRef.current);
@@ -577,37 +612,73 @@ export function TrayPopover() {
   const popoverFrame = (
     <div
       className={`w-full ${
-        previewMode ? "max-w-[340px] shadow-xl" : "min-h-full"
-      } bg-[var(--window-bg-color)] text-[var(--window-fg-color)] border border-[var(--border-color)] rounded-[10px] overflow-hidden flex flex-col`}
+        previewMode
+          ? "max-w-[360px] shadow-[var(--shadow-popover)]"
+          : "min-h-full"
+      } bg-[var(--bg-elevated)] text-[var(--fg-primary)] border border-[var(--border-default)] rounded-[12px] overflow-hidden flex flex-col`}
     >
-      <div ref={measureRef} className="w-full py-1.5 flex flex-col">
+      <div ref={measureRef} className="w-full flex flex-col">
         {/* Header */}
-        <div className="px-3 py-1.5 flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-[var(--muted-fg-color)] truncate">
-            {headerText}
-          </span>
+        <div className="px-3 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={appIcon}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="w-[18px] h-[18px] rounded-[4px] object-contain shrink-0 select-none"
+            />
+            <span className="font-semibold text-[13px] tracking-[-0.015em] text-[var(--fg-primary)] shrink-0">
+              <span className="text-[var(--accent)]">i</span>Port
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-[5px] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--fg-secondary)] font-mono-tabular shrink-0">
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor:
+                    totalVisible > 0 ? "var(--success)" : "var(--fg-muted)",
+                }}
+                aria-hidden="true"
+              />
+              {totalVisible} active
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={isRefreshing}
+            onClick={handleRefresh}
+            title={isRefreshing ? "Refreshing…" : "Refresh ports"}
+            aria-label="Refresh ports"
+            className="w-6 h-6 rounded-[6px] wb-btn shrink-0 flex items-center justify-center text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
         </div>
 
         {/* Inline transient feedback banner (warnings / errors only) */}
         {feedback && (
           <div
             role="alert"
-            className={`mx-2 mb-1 px-2.5 py-1.5 rounded-[7px] text-[12px] leading-snug flex items-start gap-2 border ${
+            className={`mx-2 mt-2 px-2.5 py-2 rounded-[8px] text-[12px] leading-snug flex items-start gap-2 border ${
               feedback.kind === "warning"
-                ? "bg-[var(--entry-bg-color)] border-[var(--border-color)] text-[var(--window-fg-color)]"
-                : "bg-[var(--destructive-soft-bg)] border-[var(--border-color)] text-[var(--window-fg-color)]"
+                ? "bg-[var(--warning-soft)] border-[var(--border-subtle)] text-[var(--fg-primary)]"
+                : "bg-[var(--destructive-soft)] border-[var(--border-subtle)] text-[var(--fg-primary)]"
             }`}
           >
             {feedback.kind === "warning" ? (
               <AlertTriangle
                 className="w-3.5 h-3.5 mt-0.5 shrink-0"
-                style={{ color: "var(--warning-color)" }}
+                style={{ color: "var(--warning)" }}
                 aria-hidden="true"
               />
             ) : (
               <AlertCircle
                 className="w-3.5 h-3.5 mt-0.5 shrink-0"
-                style={{ color: "var(--destructive-bg-color)" }}
+                style={{ color: "var(--destructive)" }}
                 aria-hidden="true"
               />
             )}
@@ -621,25 +692,26 @@ export function TrayPopover() {
               type="button"
               onClick={clearFeedback}
               aria-label="Dismiss message"
-              className="adw-flat-btn -mr-1 -mt-0.5 w-5 h-5 shrink-0 flex items-center justify-center text-[var(--muted-fg-color)] hover:text-[var(--window-fg-color)] cursor-pointer"
+              className="wb-btn -mr-1 -mt-0.5 w-5 h-5 shrink-0 flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
           </div>
         )}
 
-        {/* Scrollable Port List */}
-        {items.length > 0 && (
+        {/* Scrollable Port List or Empty State */}
+        {items.length > 0 ? (
           <div
             ref={listRef}
             role="list"
             aria-label="Listening ports"
             className={`${
               feedback ? "max-h-[280px]" : "max-h-[360px]"
-            } overflow-y-auto px-1.5 flex flex-col gap-0.5`}
+            } overflow-y-auto p-1.5 flex flex-col gap-0.5`}
           >
             {items.map((entry) => {
-              const label = formatTrayRowLabel(entry);
+              const { primary, subtitle } = getTrayRowText(entry);
+              const fullLabel = formatTrayRowLabel(entry);
               const isExpanded = expandedId === entry.id;
               const isFavorite = favorites.has(entry.favoriteKey);
               const pids = entryPids(entry);
@@ -649,144 +721,182 @@ export function TrayPopover() {
               const isCopied = copiedEntryId === entry.id;
 
               return (
-                <div key={entry.id} role="listitem" className="flex flex-col">
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
+                <div
+                  key={entry.id}
+                  role="listitem"
+                  className={`group rounded-[8px] px-2.5 py-2 transition-colors ${
+                    isExpanded
+                      ? "bg-[var(--bg-subtle)]"
+                      : "hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <div
                     onClick={() =>
                       setExpandedId((prev) => (prev === entry.id ? null : entry.id))
                     }
-                    title={label}
-                    className={`w-full h-[30px] px-2.5 rounded-[6px] flex items-center justify-between gap-2 text-left text-[13px] transition-colors cursor-pointer ${
-                      isExpanded
-                        ? "bg-[var(--active-bg-color)] text-[var(--window-fg-color)] font-medium"
-                        : "text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)]"
-                    }`}
+                    className="flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="truncate font-normal [font-variant-numeric:tabular-nums]">
-                      {label}
-                    </span>
-                    {isExpanded ? (
-                      <ChevronDown
-                        className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      title={fullLabel}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer focus-visible:rounded-[4px]"
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: entry.isCoreOs
+                            ? "var(--fg-muted)"
+                            : "var(--success)",
+                        }}
                         aria-hidden="true"
                       />
-                    ) : (
-                      <ChevronRight
-                        className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
+                      <span className="font-mono-tabular text-[12.5px] font-semibold text-[var(--fg-primary)] shrink-0">
+                        :{entry.port}
+                      </span>
+                      <div className="flex-1 min-w-0 flex items-baseline gap-1.5">
+                        <span className="text-[12.5px] font-medium text-[var(--fg-primary)] truncate">
+                          {primary}
+                        </span>
+                        {subtitle && (
+                          <span className="text-[11px] text-[var(--fg-muted)] truncate">
+                            {subtitle}
+                          </span>
+                        )}
+                      </div>
+                      {isFavorite && (
+                        <Star
+                          className="w-3 h-3 shrink-0 fill-current text-amber-500 dark:text-amber-400"
+                          aria-label="Favorited"
+                        />
+                      )}
+                    </button>
 
-                  {isExpanded && (
-                    <div className="mt-0.5 mb-1 ml-2.5 pl-2 border-l border-[var(--hairline-color)] flex flex-col gap-0.5">
-                      {entry.protocol === "tcp" && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <div
+                        className={`flex items-center gap-0.5 transition-opacity ${
+                          isCopied || isExpanded
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                        }`}
+                      >
+                        {entry.protocol === "tcp" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleOpenInBrowser(entry);
+                            }}
+                            title="Open in Browser"
+                            aria-label={`Open port ${entry.port} in browser`}
+                            className="w-6 h-6 rounded-[5px] wb-btn flex items-center justify-center text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => void handleOpenInBrowser(entry)}
-                          className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCopyUrl(entry);
+                          }}
+                          title={isCopied ? "Copied!" : "Copy URL"}
+                          aria-label={
+                            isCopied
+                              ? "Copied URL"
+                              : `Copy URL for port ${entry.port}`
+                          }
+                          className="w-6 h-6 rounded-[5px] wb-btn flex items-center justify-center text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] cursor-pointer"
                         >
-                          <ExternalLink
-                            className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">Open in Browser</span>
+                          {isCopied ? (
+                            <Check
+                              className="w-3.5 h-3.5"
+                              style={{ color: "var(--success)" }}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
                         </button>
-                      )}
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyUrl(entry)}
-                        className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+                      <span
+                        className="w-4 h-6 flex items-center justify-center text-[var(--fg-muted)]"
+                        aria-hidden="true"
                       >
-                        {isCopied ? (
-                          <Check
-                            className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: "var(--success-color)" }}
-                            aria-hidden="true"
-                          />
+                        {isExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
                         ) : (
-                          <Copy
-                            className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
-                            aria-hidden="true"
-                          />
+                          <ChevronRight className="w-3.5 h-3.5" />
                         )}
-                        <span
-                          className="truncate"
-                          style={isCopied ? { color: "var(--success-color)" } : undefined}
-                        >
-                          {isCopied ? "Copied!" : "Copy URL"}
-                        </span>
-                      </button>
+                      </span>
+                    </div>
+                  </div>
 
+                  {isExpanded && (
+                    <div className="mt-1.5 pt-1.5 border-t border-[var(--border-subtle)] flex items-center gap-1 flex-wrap">
                       {cwd.length > 0 && (
                         <button
                           type="button"
                           onClick={() => void handleRevealFolder(cwd)}
-                          className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+                          title={`Reveal folder (${cwd})`}
+                          className="h-[24px] px-2 rounded-[5px] wb-btn inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] cursor-pointer"
                         >
                           <FolderOpen
-                            className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
+                            className="w-3 h-3 shrink-0"
                             aria-hidden="true"
                           />
-                          <span className="truncate">Reveal Folder</span>
+                          <span>Folder</span>
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={() => handleToggleFavorite(entry.favoriteKey)}
-                        className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+                        title={
+                          isFavorite ? "Remove from Favorites" : "Add to Favorites"
+                        }
+                        className="h-[24px] px-2 rounded-[5px] wb-btn inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] cursor-pointer"
                       >
                         <Star
-                          className={`w-3.5 h-3.5 shrink-0 ${
+                          className={`w-3 h-3 shrink-0 ${
                             isFavorite
-                              ? "fill-current text-amber-600 dark:text-amber-400"
-                              : "text-[var(--muted-fg-color)]"
+                              ? "fill-current text-amber-500 dark:text-amber-400"
+                              : ""
                           }`}
                           aria-hidden="true"
                         />
-                        <span className="truncate">
-                          {isFavorite ? "Remove from Favorites" : "Add to Favorites"}
-                        </span>
+                        <span>{isFavorite ? "Unfav" : "Favorite"}</span>
                       </button>
 
                       {pids.length > 0 && (
                         <>
-                          <div
-                            role="separator"
-                            className="my-1 mx-2 border-t border-[var(--hairline-color)]"
-                          />
-
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleSignalProcess(entry, "stop")}
-                            className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title={`Stop process (SIGTERM · PID ${pidDisplay})`}
+                            className="h-[24px] px-2 rounded-[5px] wb-btn inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--fg-secondary)] hover:text-[var(--fg-primary)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <Square
-                              className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
+                              className="w-3 h-3 shrink-0"
                               aria-hidden="true"
                             />
-                            <span className="truncate [font-variant-numeric:tabular-nums]">
-                              Stop Process (PID {pidDisplay})
-                            </span>
+                            <span>Stop</span>
                           </button>
 
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleSignalProcess(entry, "kill")}
-                            className="w-full h-[28px] px-2 rounded-[6px] flex items-center gap-2 text-left text-[12.5px] text-[var(--destructive-bg-color)] hover:bg-[var(--destructive-soft-bg)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title={`Force kill process (SIGKILL · PID ${pidDisplay})`}
+                            className="h-[24px] px-2 rounded-[5px] inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--destructive)] hover:bg-[var(--destructive-soft)] active:bg-[var(--destructive-soft)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                           >
                             <Zap
-                              className="w-3.5 h-3.5 shrink-0"
+                              className="w-3 h-3 shrink-0"
                               aria-hidden="true"
                             />
-                            <span className="truncate [font-variant-numeric:tabular-nums]">
-                              Force Kill (PID {pidDisplay})
-                            </span>
+                            <span>Force Kill</span>
                           </button>
                         </>
                       )}
@@ -795,35 +905,42 @@ export function TrayPopover() {
                 </div>
               );
             })}
-
-            {totalVisible > MAX_TRAY_ENTRIES && (
-              <button
-                type="button"
-                onClick={handleOpenMainWindow}
-                className="w-full h-[30px] px-2.5 rounded-[6px] flex items-center text-left text-[12.5px] text-[var(--accent-bg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
-              >
-                <span className="truncate">
-                  Show all {totalVisible} ports in iPort...
-                </span>
-              </button>
-            )}
+          </div>
+        ) : (
+          <div className="px-4 py-7 flex flex-col items-center justify-center text-center">
+            <span className="text-[12.5px] font-medium text-[var(--fg-secondary)]">
+              No listening ports
+            </span>
+            <span className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+              Active dev servers and services will appear here
+            </span>
           </div>
         )}
 
-        {/* Static Footer */}
-        <div
-          role="separator"
-          className="my-1.5 mx-2.5 border-t border-[var(--hairline-color)]"
-        />
+        {/* Overflow indicator above footer */}
+        {totalVisible > MAX_TRAY_ENTRIES && (
+          <div className="px-2 pb-1.5">
+            <button
+              type="button"
+              onClick={handleOpenMainWindow}
+              className="w-full h-[26px] px-2.5 rounded-[6px] wb-btn flex items-center justify-center text-[11.5px] font-medium text-[var(--accent)] cursor-pointer"
+            >
+              <span className="truncate font-mono-tabular">
+                +{totalVisible - MAX_TRAY_ENTRIES} more in iPort
+              </span>
+            </button>
+          </div>
+        )}
 
-        <div className="px-1.5 flex flex-col gap-0.5">
+        {/* Footer */}
+        <div className="px-2 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={handleOpenMainWindow}
-            className="w-full h-[30px] px-2.5 rounded-[6px] flex items-center gap-2 text-left text-[13px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+            className="h-[28px] px-2.5 rounded-[6px] wb-btn-subtle flex items-center gap-1.5 text-[12px] font-medium text-[var(--fg-primary)] cursor-pointer"
           >
             <AppWindow
-              className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
+              className="w-3.5 h-3.5 shrink-0 text-[var(--fg-secondary)]"
               aria-hidden="true"
             />
             <span>Open iPort</span>
@@ -831,36 +948,11 @@ export function TrayPopover() {
 
           <button
             type="button"
-            disabled={isRefreshing}
-            onClick={handleRefresh}
-            className="w-full h-[30px] px-2.5 rounded-[6px] flex items-center gap-2 text-left text-[13px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] disabled:opacity-65 transition-colors cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)] ${
-                isRefreshing ? "animate-spin" : ""
-              }`}
-              aria-hidden="true"
-            />
-            <span>{isRefreshing ? "Refreshing…" : "Refresh"}</span>
-          </button>
-        </div>
-
-        <div
-          role="separator"
-          className="my-1.5 mx-2.5 border-t border-[var(--hairline-color)]"
-        />
-
-        <div className="px-1.5 flex flex-col">
-          <button
-            type="button"
             onClick={handleQuit}
-            className="w-full h-[30px] px-2.5 rounded-[6px] flex items-center gap-2 text-left text-[13px] text-[var(--window-fg-color)] hover:bg-[var(--hover-bg-color)] active:bg-[var(--active-bg-color)] transition-colors cursor-pointer"
+            className="h-[28px] px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] font-medium text-[var(--fg-muted)] hover:text-[var(--destructive)] hover:bg-[var(--destructive-soft)] transition-colors cursor-pointer"
           >
-            <LogOut
-              className="w-3.5 h-3.5 shrink-0 text-[var(--muted-fg-color)]"
-              aria-hidden="true"
-            />
-            <span>Quit iPort</span>
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Quit</span>
           </button>
         </div>
       </div>
@@ -869,7 +961,7 @@ export function TrayPopover() {
 
   if (previewMode) {
     return (
-      <div className="min-h-screen w-full flex items-start justify-center p-6 bg-[var(--view-bg-color)]">
+      <div className="min-h-screen w-full flex items-start justify-center p-6 bg-[var(--bg-canvas)]">
         {popoverFrame}
       </div>
     );

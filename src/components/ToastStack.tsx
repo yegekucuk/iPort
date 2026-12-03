@@ -14,31 +14,31 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
   const latest = toasts[toasts.length - 1];
   const dotColor =
     latest.kind === "success"
-      ? "var(--success-color)"
+      ? "var(--success)"
       : latest.kind === "warning"
-        ? "var(--warning-color)"
+        ? "var(--warning)"
         : latest.kind === "error"
-          ? "var(--destructive-bg-color)"
-          : "var(--accent-bg-color)";
+          ? "var(--destructive)"
+          : "var(--accent)";
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
+      className="absolute bottom-3.5 right-3.5 z-50 pointer-events-none"
     >
-      <div className="pointer-events-auto flex items-center gap-2.5 pl-3.5 pr-2 py-1.5 rounded-full bg-[var(--toast-bg-color)] text-[var(--toast-fg-color)] shadow-lg border border-white/10 text-[12.5px]">
+      <div className="pointer-events-auto flex items-center gap-2.5 pl-3 pr-1.5 py-2 rounded-[9px] bg-[var(--bg-elevated)] text-[var(--fg-primary)] shadow-[var(--shadow-popover)] border border-[var(--border-default)] text-[12.5px] wb-popover-enter">
         <span
-          className="w-2 h-2 rounded-full shrink-0"
+          className="w-[7px] h-[7px] rounded-full shrink-0"
           style={{ backgroundColor: dotColor }}
           aria-hidden="true"
         />
-        <span className="max-w-md truncate">{latest.message}</span>
+        <span className="max-w-sm truncate">{latest.message}</span>
         <button
           type="button"
           onClick={() => onDismiss(latest.id)}
           aria-label="Dismiss notification"
-          className="w-6 h-6 rounded-full hover:bg-white/10 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
+          className="wb-btn w-6 h-6 flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" />
         </button>

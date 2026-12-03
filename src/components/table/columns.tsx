@@ -13,6 +13,7 @@ import {
 } from "../../utils/format";
 
 export interface TableActionCallbacks {
+  selectedId: string | null;
   pendingKillId: string | null;
   busyPids: Set<number>;
   favorites: Set<string>;
@@ -25,20 +26,20 @@ export interface TableActionCallbacks {
 
 const columnHelper = createColumnHelper<PortEntry>();
 
-function categoryBadgeStyle(category: PortEntry["category"]): string {
+export function categoryDotColor(category: PortEntry["category"]): string {
   switch (category) {
     case "dev":
-      return "bg-[var(--accent-soft-bg)] text-[var(--accent-bg-color)]";
+      return "var(--accent)";
     case "docker":
-      return "bg-sky-500/12 text-sky-700 dark:text-sky-400";
+      return "#0ea5e9";
     case "service":
-      return "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+      return "#f59e0b";
     case "tunnel":
-      return "bg-purple-500/12 text-purple-700 dark:text-purple-300";
+      return "#8b5cf6";
     case "third_party":
-      return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400";
+      return "#10b981";
     case "system":
-      return "bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)]";
+      return "var(--fg-muted)";
   }
 }
 
@@ -48,7 +49,7 @@ export function buildPortColumns(
   return [
     columnHelper.accessor("port", {
       header: "Port",
-      size: 140,
+      size: 132,
       sortDescFirst: false,
       cell: (info) => {
         const entry = info.row.original;
@@ -58,6 +59,7 @@ export function buildPortColumns(
         const favLabel = isFav
           ? `Remove :${entry.port} (${displayName}) from Favorites`
           : `Add :${entry.port} (${displayName}) to Favorites`;
+
         return (
           <div className="flex items-center gap-1.5">
             <button
@@ -72,7 +74,7 @@ export function buildPortColumns(
               className={`-ml-1 w-6 h-6 rounded-[5px] flex items-center justify-center shrink-0 transition-opacity cursor-pointer ${
                 isFav
                   ? "text-amber-500 dark:text-amber-400 opacity-100"
-                  : "text-[var(--subtle-fg-color)] opacity-35 group-hover:opacity-100 focus-visible:opacity-100 hover:text-amber-500 dark:hover:text-amber-400"
+                  : "text-[var(--fg-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-amber-500 dark:hover:text-amber-400"
               }`}
             >
               <Star
@@ -80,18 +82,24 @@ export function buildPortColumns(
               />
             </button>
             <span
-              className="w-2 h-2 rounded-full shrink-0"
+              className="w-[7px] h-[7px] rounded-full shrink-0"
               style={{
                 backgroundColor: entry.isCoreOs
-                  ? "var(--subtle-fg-color)"
-                  : "var(--success-color)",
+                  ? "var(--fg-muted)"
+                  : "var(--success)",
               }}
               aria-hidden="true"
             />
-            <span className="font-mono-tabular font-semibold text-[13px] text-[var(--window-fg-color)]">
+            <span className="font-mono-tabular font-semibold text-[13px] text-[var(--fg-primary)]">
               :{entry.port}
             </span>
-            <span className="font-mono-tabular text-[10.5px] uppercase px-1 py-0.5 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)]">
+            <span
+              className={`font-mono-tabular text-[11px] lowercase ${
+                entry.protocol === "udp"
+                  ? "text-[var(--warning)] font-medium"
+                  : "text-[var(--fg-muted)]"
+              }`}
+            >
               {entry.protocol}
             </span>
           </div>
@@ -115,45 +123,45 @@ export function buildPortColumns(
           const subtitle = docker
             ? docker.image
             : entry.projectName ||
-              (entry.cwd ? shortenPath(entry.cwd, 42) : entry.processName);
-          const showProcessTag =
-            !docker &&
-            Boolean(entry.framework) &&
-            entry.processName.toLowerCase() !== entry.framework?.toLowerCase();
+              (entry.cwd ? shortenPath(entry.cwd, 44) : entry.processName);
+
+          const contextParts: string[] = [];
+          if (docker) {
+            if (docker.containerPort !== entry.port) {
+              contextParts.push(`→ :${docker.containerPort}`);
+            }
+            if (docker.composeProject) {
+              contextParts.push(docker.composeProject);
+            } else {
+              contextParts.push("docker");
+            }
+          } else {
+            if (entry.runtime) {
+              contextParts.push(entry.runtime);
+            } else if (
+              entry.framework &&
+              entry.processName.toLowerCase() !== entry.framework.toLowerCase()
+            ) {
+              contextParts.push(entry.processName);
+            }
+            if (entry.serviceManager !== "none") {
+              contextParts.push(entry.serviceManager);
+            }
+          }
 
           return (
             <div className="min-w-0 py-0.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-medium text-[13px] text-[var(--window-fg-color)] truncate">
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="font-medium text-[13px] text-[var(--fg-primary)] truncate">
                   {title}
                 </span>
-                {docker && docker.containerPort !== entry.port && (
-                  <span className="font-mono-tabular text-[11px] px-1.5 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)] shrink-0">
-                    → :{docker.containerPort}
-                  </span>
-                )}
-                {docker?.composeProject && (
-                  <span className="text-[11px] px-1.5 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)] shrink-0">
-                    {docker.composeProject}
-                  </span>
-                )}
-                {entry.runtime && (
-                  <span className="text-[11px] px-1.5 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)] shrink-0">
-                    {entry.runtime}
-                  </span>
-                )}
-                {showProcessTag && (
-                  <span className="font-mono-tabular text-[11px] text-[var(--subtle-fg-color)] truncate">
-                    {entry.processName}
-                  </span>
-                )}
-                {entry.serviceManager !== "none" && (
-                  <span className="text-[10.5px] uppercase px-1.5 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--muted-fg-color)] shrink-0">
-                    {entry.serviceManager}
+                {contextParts.length > 0 && (
+                  <span className="text-[11.5px] text-[var(--fg-muted)] truncate shrink min-w-0">
+                    · {contextParts.join(" · ")}
                   </span>
                 )}
               </div>
-              <div className="text-[11.5px] text-[var(--muted-fg-color)] truncate">
+              <div className="text-[11.5px] text-[var(--fg-muted)] font-mono-tabular truncate">
                 {subtitle}
               </div>
             </div>
@@ -164,14 +172,17 @@ export function buildPortColumns(
 
     columnHelper.accessor("category", {
       header: "Category",
-      size: 90,
+      size: 96,
       cell: (info) => {
         const cat = info.getValue();
         return (
-          <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-medium whitespace-nowrap ${categoryBadgeStyle(cat)}`}
-          >
-            {categoryLabel(cat)}
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--fg-secondary)] whitespace-nowrap">
+            <span
+              className="w-[6px] h-[6px] rounded-full shrink-0"
+              style={{ backgroundColor: categoryDotColor(cat) }}
+              aria-hidden="true"
+            />
+            <span>{categoryLabel(cat)}</span>
           </span>
         );
       },
@@ -179,21 +190,24 @@ export function buildPortColumns(
 
     columnHelper.accessor("bindAddress", {
       header: "Bind",
-      size: 120,
+      size: 118,
       cell: (info) => {
         const entry = info.row.original;
         const mergedV6 = hasMergedIpv6(entry.bindAddresses ?? [], entry.bindAddress);
-        const fullBinds = formatBindAddresses(entry.bindAddresses ?? [], entry.bindAddress);
+        const fullBinds = formatBindAddresses(
+          entry.bindAddresses ?? [],
+          entry.bindAddress,
+        );
         return (
           <div
-            className="inline-flex items-center gap-1 whitespace-nowrap"
+            className="inline-flex items-baseline gap-1 whitespace-nowrap"
             title={mergedV6 ? `Bound addresses: ${fullBinds}` : entry.bindAddress}
           >
-            <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
+            <span className="font-mono-tabular text-[12px] text-[var(--fg-secondary)]">
               {entry.bindAddress}
             </span>
             {mergedV6 && (
-              <span className="font-mono-tabular text-[10px] font-medium px-1 py-0.25 rounded-[4px] bg-[var(--entry-bg-color)] text-[var(--subtle-fg-color)]">
+              <span className="font-mono-tabular text-[10.5px] text-[var(--fg-muted)]">
                 +v6
               </span>
             )}
@@ -205,14 +219,14 @@ export function buildPortColumns(
     columnHelper.accessor((row) => row.pid ?? -1, {
       id: "pid",
       header: "PID",
-      size: 64,
+      size: 68,
       cell: (info) => {
         const entry = info.row.original;
         const pids = entryPids(entry);
         const title = pids.length > 1 ? `PIDs: ${pids.join(", ")}` : undefined;
         return (
           <span
-            className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]"
+            className="font-mono-tabular text-[12px] text-[var(--fg-muted)]"
             title={title}
           >
             {entry.pid ?? "—"}
@@ -223,12 +237,14 @@ export function buildPortColumns(
 
     columnHelper.accessor("memoryBytes", {
       header: "CPU / RAM",
-      size: 110,
+      size: 114,
       cell: (info) => {
         const entry = info.row.original;
         return (
-          <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)] whitespace-nowrap">
-            {formatCpu(entry.cpuPercent)} · {formatMemory(entry.memoryBytes)}
+          <span className="font-mono-tabular text-[12px] text-[var(--fg-secondary)] whitespace-nowrap">
+            {formatCpu(entry.cpuPercent)}{" "}
+            <span className="text-[var(--fg-muted)]">·</span>{" "}
+            {formatMemory(entry.memoryBytes)}
           </span>
         );
       },
@@ -237,9 +253,9 @@ export function buildPortColumns(
     columnHelper.accessor((row) => row.uptimeSecs ?? -1, {
       id: "uptime",
       header: "Uptime",
-      size: 68,
+      size: 70,
       cell: (info) => (
-        <span className="font-mono-tabular text-[12px] text-[var(--muted-fg-color)]">
+        <span className="font-mono-tabular text-[12px] text-[var(--fg-muted)]">
           {formatUptime(info.row.original.uptimeSecs)}
         </span>
       ),
@@ -248,12 +264,13 @@ export function buildPortColumns(
     columnHelper.display({
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
-      size: 136,
+      size: 152,
       cell: (info) => {
         const entry = info.row.original;
         const pids = entryPids(entry);
         const busy = pids.some((p) => callbacks.busyPids.has(p));
         const killArmed = callbacks.pendingKillId === entry.id;
+        const isSelected = callbacks.selectedId === entry.id;
         const actions = entry.availableActions;
         const canOpenBrowser =
           entry.protocol === "tcp" && actions.includes("open_browser");
@@ -263,7 +280,11 @@ export function buildPortColumns(
 
         return (
           <div
-            className="flex items-center justify-end gap-0.5"
+            className={`flex items-center justify-end gap-0.5 whitespace-nowrap transition-opacity ${
+              isSelected || killArmed
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             {canOpenBrowser && (
@@ -272,7 +293,7 @@ export function buildPortColumns(
                 title="Open in Browser (o)"
                 aria-label="Open in Browser"
                 onClick={() => callbacks.onOpenBrowser(entry)}
-                className="adw-flat-btn w-7 h-7 flex items-center justify-center text-[var(--muted-fg-color)] hover:text-[var(--window-fg-color)] cursor-pointer"
+                className="wb-btn w-[26px] h-[26px] flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer shrink-0"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
@@ -284,7 +305,7 @@ export function buildPortColumns(
                 title="Copy URL (c)"
                 aria-label="Copy URL"
                 onClick={() => callbacks.onCopyUrl(entry)}
-                className="adw-flat-btn w-7 h-7 flex items-center justify-center text-[var(--muted-fg-color)] hover:text-[var(--window-fg-color)] cursor-pointer"
+                className="wb-btn w-[26px] h-[26px] flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer shrink-0"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
@@ -297,7 +318,7 @@ export function buildPortColumns(
                 title="Graceful Stop (SIGTERM) (x)"
                 aria-label="Graceful Stop"
                 onClick={() => callbacks.onStopProcess(entry)}
-                className="adw-flat-btn w-7 h-7 flex items-center justify-center text-[var(--muted-fg-color)] hover:text-[var(--warning-color)] disabled:opacity-40 cursor-pointer"
+                className="wb-btn w-[26px] h-[26px] flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--warning)] disabled:opacity-40 cursor-pointer shrink-0"
               >
                 <Square className="w-3.5 h-3.5" />
               </button>
@@ -310,7 +331,7 @@ export function buildPortColumns(
                   disabled={busy}
                   title="Click again to send SIGKILL"
                   onClick={() => callbacks.onForceKillClick(entry)}
-                  className="adw-destructive-btn h-6 px-2 text-[11px] font-medium cursor-pointer"
+                  className="wb-btn-destructive h-6 px-2 text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   Kill?
                 </button>
@@ -321,7 +342,7 @@ export function buildPortColumns(
                   title="Force Kill (SIGKILL)"
                   aria-label="Force Kill"
                   onClick={() => callbacks.onForceKillClick(entry)}
-                  className="adw-flat-btn w-7 h-7 flex items-center justify-center text-[var(--muted-fg-color)] hover:text-[var(--destructive-bg-color)] disabled:opacity-40 cursor-pointer"
+                  className="wb-btn w-[26px] h-[26px] flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--destructive)] disabled:opacity-40 cursor-pointer shrink-0"
                 >
                   <Zap className="w-3.5 h-3.5" />
                 </button>

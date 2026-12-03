@@ -1,114 +1,154 @@
 :root {
-  --font-sans: "Ubuntu Sans", "Cantarell", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Ubuntu Sans Mono", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Typography */
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* GNOME / Ubuntu Yaru dynamic accent fallbacks (overridden at runtime via get_system_theme) */
-  --gnome-accent-light: #e95420;
-  --gnome-accent-dark: #f27447;
+  /* Crisp Porcelain Light (default) */
+  --bg-sidebar: #f5f6f8;
+  --bg-canvas: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eff1f5;
+  --bg-hover: rgba(17, 18, 22, 0.045);
+  --bg-active: rgba(17, 18, 22, 0.085);
+  --bg-selected: color-mix(in srgb, var(--accent) 8%, transparent);
 
-  /* Light palette (libadwaita / Yaru Light) */
-  --window-bg-color: #fafafa;
-  --headerbar-bg-color: #ebebeb;
-  --view-bg-color: #ffffff;
-  --card-bg-color: #ffffff;
-  --entry-bg-color: rgba(0, 0, 0, 0.06);
-  --entry-focus-bg: #ffffff;
-  --hover-bg-color: rgba(0, 0, 0, 0.055);
-  --active-bg-color: rgba(0, 0, 0, 0.095);
-  --border-color: rgba(0, 0, 0, 0.12);
-  --hairline-color: rgba(0, 0, 0, 0.07);
+  --border-subtle: rgba(17, 18, 22, 0.08);
+  --border-default: rgba(17, 18, 22, 0.13);
 
-  --window-fg-color: rgba(0, 0, 0, 0.86);
-  --muted-fg-color: rgba(0, 0, 0, 0.58);
-  --subtle-fg-color: rgba(0, 0, 0, 0.42);
+  --fg-primary: #111216;
+  --fg-secondary: #4a4d57;
+  --fg-muted: #717684;
 
-  --accent-bg-color: var(--gnome-accent-light);
-  --accent-fg-color: #ffffff;
-  --accent-soft-bg: color-mix(in srgb, var(--accent-bg-color) 13%, transparent);
-  --accent-soft-border: color-mix(in srgb, var(--accent-bg-color) 32%, transparent);
+  /* Refined iPort Brand Orange */
+  --accent: #d94816;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 28%, transparent);
 
-  --success-color: #26a269;
-  --warning-color: #ae7b03;
-  --destructive-bg-color: #c01c28;
-  --destructive-fg-color: #ffffff;
-  --destructive-soft-bg: color-mix(in srgb, var(--destructive-bg-color) 12%, transparent);
+  /* Semantic */
+  --success: #16a34a;
+  --success-soft: color-mix(in srgb, var(--success) 11%, transparent);
+  --warning: #ca8a04;
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --destructive: #dc2626;
+  --destructive-fg: #ffffff;
+  --destructive-soft: color-mix(in srgb, var(--destructive) 11%, transparent);
 
-  --toast-bg-color: #303030;
-  --toast-fg-color: #ffffff;
-  --scrollbar-thumb: rgba(0, 0, 0, 0.22);
-  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.36);
+  /* Elevation & Chrome */
+  --shadow-elevated: 0 1px 3px rgba(17, 18, 22, 0.06), 0 1px 2px rgba(17, 18, 22, 0.04);
+  --shadow-popover: 0 12px 32px rgba(17, 18, 22, 0.12), 0 2px 6px rgba(17, 18, 22, 0.06);
+  --toast-bg: #161920;
+  --toast-fg: #f5f6f8;
+  --scrollbar-thumb: rgba(17, 18, 22, 0.16);
+  --scrollbar-thumb-hover: rgba(17, 18, 22, 0.28);
+
+  /* Legacy aliases (maintained for seamless migration) */
+  --window-bg-color: var(--bg-canvas);
+  --headerbar-bg-color: var(--bg-sidebar);
+  --view-bg-color: var(--bg-canvas);
+  --card-bg-color: var(--bg-elevated);
+  --entry-bg-color: var(--bg-subtle);
+  --entry-focus-bg: var(--bg-elevated);
+  --hover-bg-color: var(--bg-hover);
+  --active-bg-color: var(--bg-active);
+  --border-color: var(--border-default);
+  --hairline-color: var(--border-subtle);
+  --window-fg-color: var(--fg-primary);
+  --muted-fg-color: var(--fg-secondary);
+  --subtle-fg-color: var(--fg-muted);
+  --accent-bg-color: var(--accent);
+  --accent-fg-color: var(--accent-fg);
+  --accent-soft-bg: var(--accent-soft);
+  --accent-soft-border: var(--accent-border);
+  --success-color: var(--success);
+  --warning-color: var(--warning);
+  --destructive-bg-color: var(--destructive);
+  --destructive-fg-color: var(--destructive-fg);
+  --destructive-soft-bg: var(--destructive-soft);
+  --toast-bg-color: var(--toast-bg);
+  --toast-fg-color: var(--toast-fg);
 
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --window-bg-color: #242424;
-    --headerbar-bg-color: #303030;
-    --view-bg-color: #1e1e1e;
-    --card-bg-color: #303030;
-    --entry-bg-color: rgba(255, 255, 255, 0.08);
-    --entry-focus-bg: rgba(255, 255, 255, 0.11);
-    --hover-bg-color: rgba(255, 255, 255, 0.07);
-    --active-bg-color: rgba(255, 255, 255, 0.12);
-    --border-color: rgba(255, 255, 255, 0.12);
-    --hairline-color: rgba(255, 255, 255, 0.07);
+    /* Obsidian Dark */
+    --bg-sidebar: #0c0d10;
+    --bg-canvas: #111318;
+    --bg-elevated: #161920;
+    --bg-subtle: rgba(255, 255, 255, 0.045);
+    --bg-hover: rgba(255, 255, 255, 0.065);
+    --bg-active: rgba(255, 255, 255, 0.095);
+    --bg-selected: color-mix(in srgb, var(--accent) 11%, transparent);
 
-    --window-fg-color: rgba(255, 255, 255, 0.94);
-    --muted-fg-color: rgba(255, 255, 255, 0.64);
-    --subtle-fg-color: rgba(255, 255, 255, 0.45);
+    --border-subtle: rgba(255, 255, 255, 0.07);
+    --border-default: rgba(255, 255, 255, 0.12);
 
-    --accent-bg-color: var(--gnome-accent-dark);
-    --accent-fg-color: #ffffff;
-    --accent-soft-bg: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
-    --accent-soft-border: color-mix(in srgb, var(--accent-bg-color) 38%, transparent);
+    --fg-primary: rgba(255, 255, 255, 0.93);
+    --fg-secondary: rgba(255, 255, 255, 0.62);
+    --fg-muted: rgba(255, 255, 255, 0.40);
 
-    --success-color: #57e389;
-    --warning-color: #f6d32d;
-    --destructive-bg-color: #e01b24;
-    --destructive-fg-color: #ffffff;
-    --destructive-soft-bg: color-mix(in srgb, var(--destructive-bg-color) 18%, transparent);
+    --accent: #f05a28;
+    --accent-fg: #ffffff;
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+    --accent-border: color-mix(in srgb, var(--accent) 32%, transparent);
 
-    --toast-bg-color: #141414;
-    --toast-fg-color: #ffffff;
-    --scrollbar-thumb: rgba(255, 255, 255, 0.22);
-    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+    --success: #34d399;
+    --success-soft: color-mix(in srgb, var(--success) 14%, transparent);
+    --warning: #fbbf24;
+    --warning-soft: color-mix(in srgb, var(--warning) 14%, transparent);
+    --destructive: #e5484d;
+    --destructive-fg: #ffffff;
+    --destructive-soft: color-mix(in srgb, var(--destructive) 16%, transparent);
+
+    --shadow-elevated: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+    --toast-bg: #1e222b;
+    --toast-fg: rgba(255, 255, 255, 0.94);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --window-bg-color: #242424;
-  --headerbar-bg-color: #303030;
-  --view-bg-color: #1e1e1e;
-  --card-bg-color: #303030;
-  --entry-bg-color: rgba(255, 255, 255, 0.08);
-  --entry-focus-bg: rgba(255, 255, 255, 0.11);
-  --hover-bg-color: rgba(255, 255, 255, 0.07);
-  --active-bg-color: rgba(255, 255, 255, 0.12);
-  --border-color: rgba(255, 255, 255, 0.12);
-  --hairline-color: rgba(255, 255, 255, 0.07);
+  /* Obsidian Dark */
+  --bg-sidebar: #0c0d10;
+  --bg-canvas: #111318;
+  --bg-elevated: #161920;
+  --bg-subtle: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(255, 255, 255, 0.065);
+  --bg-active: rgba(255, 255, 255, 0.095);
+  --bg-selected: color-mix(in srgb, var(--accent) 11%, transparent);
 
-  --window-fg-color: rgba(255, 255, 255, 0.94);
-  --muted-fg-color: rgba(255, 255, 255, 0.64);
-  --subtle-fg-color: rgba(255, 255, 255, 0.45);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-default: rgba(255, 255, 255, 0.12);
 
-  --accent-bg-color: var(--gnome-accent-dark);
-  --accent-fg-color: #ffffff;
-  --accent-soft-bg: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
-  --accent-soft-border: color-mix(in srgb, var(--accent-bg-color) 38%, transparent);
+  --fg-primary: rgba(255, 255, 255, 0.93);
+  --fg-secondary: rgba(255, 255, 255, 0.62);
+  --fg-muted: rgba(255, 255, 255, 0.40);
 
-  --success-color: #57e389;
-  --warning-color: #f6d32d;
-  --destructive-bg-color: #e01b24;
-  --destructive-fg-color: #ffffff;
-  --destructive-soft-bg: color-mix(in srgb, var(--destructive-bg-color) 18%, transparent);
+  --accent: #f05a28;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 32%, transparent);
 
-  --toast-bg-color: #141414;
-  --toast-fg-color: #ffffff;
-  --scrollbar-thumb: rgba(255, 255, 255, 0.22);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+  --success: #34d399;
+  --success-soft: color-mix(in srgb, var(--success) 14%, transparent);
+  --warning: #fbbf24;
+  --warning-soft: color-mix(in srgb, var(--warning) 14%, transparent);
+  --destructive: #e5484d;
+  --destructive-fg: #ffffff;
+  --destructive-soft: color-mix(in srgb, var(--destructive) 16%, transparent);
+
+  --shadow-elevated: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --toast-bg: #1e222b;
+  --toast-fg: rgba(255, 255, 255, 0.94);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 
   color-scheme: dark;
 }

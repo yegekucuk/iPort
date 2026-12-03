@@ -22,15 +22,17 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: var(--window-bg-color);
-  color: var(--window-fg-color);
+  background-color: var(--bg-canvas);
+  color: var(--fg-primary);
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   user-select: none;
 }
 
+/* Typography utilities */
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -40,50 +42,134 @@ body,
   user-select: text;
 }
 
-/* libadwaita button & card primitives */
+/* Workbench button primitives */
+.wb-btn,
 .adw-flat-btn {
+  border-radius: 6px;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+}
+
+.wb-btn:hover:not(:disabled),
+.adw-flat-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.wb-btn:active:not(:disabled),
+.adw-flat-btn:active:not(:disabled) {
+  background-color: var(--bg-active);
+}
+
+.wb-btn-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
-.adw-flat-btn:hover:not(:disabled) {
-  background-color: var(--hover-bg-color);
+.wb-btn-subtle:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-default);
 }
 
-.adw-flat-btn:active:not(:disabled) {
-  background-color: var(--active-bg-color);
+.wb-btn-subtle:active:not(:disabled) {
+  background-color: var(--bg-active);
 }
 
-.adw-boxed-list {
-  background-color: var(--card-bg-color);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-}
-
-.adw-destructive-btn {
-  background-color: var(--destructive-bg-color);
-  color: var(--destructive-fg-color);
+.wb-btn-accent {
+  background-color: var(--accent);
+  color: var(--accent-fg);
   border-radius: 6px;
-  transition: filter 110ms ease;
+  transition: filter 110ms ease, opacity 110ms ease;
 }
 
+.wb-btn-accent:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.wb-btn-destructive,
+.adw-destructive-btn {
+  background-color: var(--destructive);
+  color: var(--destructive-fg);
+  border-radius: 6px;
+  transition: filter 110ms ease, opacity 110ms ease;
+}
+
+.wb-btn-destructive:hover:not(:disabled),
 .adw-destructive-btn:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 
-/* GNOME keyboard focus ring */
+/* Elevated surface / card */
+.wb-surface,
+.adw-boxed-list {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--shadow-elevated);
+}
+
+/* Keyboard shortcut keycap */
+.wb-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--fg-muted);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+}
+
+/* Subtle inspector & popover animations */
+@keyframes wb-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes wb-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wb-inspector-enter {
+  animation: wb-slide-in-right 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-popover-enter {
+  animation: wb-fade-up 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crisp keyboard focus ring */
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent-bg-color);
+  outline: 1.5px solid var(--accent);
   outline-offset: -1px;
 }
 
-/* Subtle GTK-style scrollbar */
+/* Subtle workbench scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -93,14 +179,10 @@ select:focus-visible,
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 
 @media (prefers-reduced-motion: reduce) {

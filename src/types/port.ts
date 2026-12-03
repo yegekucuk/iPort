@@ -102,5 +102,5 @@ export interface SystemThemeInfo {
   accentDarkHex: string;
 }
 
-export type FilterChip = "all" | AppCategory;
+export type FilterChip = "all" | "favorites" | AppCategory;
 export type ThemeMode = "system" | "dark" | "light";

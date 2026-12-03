@@ -4,6 +4,7 @@ export function filterEntries(
   entries: PortEntry[],
   activeChip: FilterChip,
   query: string,
+  favorites?: Set<string>,
 ): PortEntry[] {
   const normalized = query.trim().toLowerCase();
   const portQuery = normalized.startsWith(":") ? normalized.slice(1) : normalized;
@@ -11,6 +12,10 @@ export function filterEntries(
   return entries.filter((entry) => {
     if (activeChip === "all") {
       if (entry.isCoreOs) {
+        return false;
+      }
+    } else if (activeChip === "favorites") {
+      if (!favorites || !favorites.has(entry.favoriteKey)) {
         return false;
       }
     } else if (activeChip === "system") {
